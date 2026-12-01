@@ -3,7 +3,7 @@ import { adminDb } from '@/lib/firebase-admin';
 /**
  * Lets a user restore their subscription on a new device (e.g. after
  * clearing app data or reinstalling), using the "Receipt Code"
- * (paymentIntentId) shown to them after a successful GCash/QRPh payment.
+ * (the GCash reference number) of an approved payment.
  *
  * Body: { "paymentIntentId": "pi_xxxxx", "userId": "<current device id>" }
  * Response: { success: true, subscriptionExpiry, active } on success
@@ -16,7 +16,7 @@ export async function POST(req) {
       return Response.json({ error: 'Missing paymentIntentId or userId' }, { status: 400 });
     }
 
-    // QRPh/PayMongo payments live in "payments"; GCash/Maya live in "orders".
+    // Manual GCash payments live in "payments" (older records may still be in "orders").
     let paymentDoc = await adminDb.collection('payments').doc(paymentIntentId).get();
     if (!paymentDoc.exists) {
       paymentDoc = await adminDb.collection('orders').doc(paymentIntentId).get();

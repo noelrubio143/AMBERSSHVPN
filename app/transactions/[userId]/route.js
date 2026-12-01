@@ -7,7 +7,7 @@ export async function GET(req, { params }) {
   try {
     const userId = params.userId;
 
-    // QRPh/PayMongo payments live in "payments"; GCash/Maya live in "orders".
+    // Manual GCash payments live in "payments" (older records may still be in "orders").
     // Read both and merge so every payment method shows up here.
     const [paymentsSnap, ordersSnap] = await Promise.all([
       adminDb.collection('payments').where('userId', '==', userId).get(),

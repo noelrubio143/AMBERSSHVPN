@@ -1,6 +1,7 @@
 import { adminDb } from '@/lib/firebase-admin';
 import { MAX_MONTHS, priceFor } from '@/lib/plans';
 import { errorResponse, HttpError, isAlreadyExists } from '@/lib/payments';
+import { notifyAdmins } from '@/lib/notify';
 
 const REF_RE = /^[A-Z0-9]{8,30}$/;
 
@@ -45,6 +46,12 @@ export async function POST(req) {
       if (isAlreadyExists(err)) throw new HttpError(409, 'This reference number was already submitted.');
       throw err;
     }
+
+    // Alert the owner's phone right away (sound + pop-up) so the GCash can be checked.
+    await notifyAdmins(
+      `May nag-avail! ₱${amount}`,
+      `${months} buwan • Ref ${reference} • I-check sa GCash`
+    );
 
     return Response.json({ success: true, reference, status: 'pending' });
   } catch (err) {

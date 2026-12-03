@@ -1,16 +1,8 @@
 import { adminDb } from '@/lib/firebase-admin';
 
-const ADMIN_USER_IDS = [
-  '7550dd01-e223-491e-acb3-43fe8f4e3d2b',
-];
-
 export async function GET(req, { params }) {
   try {
     const userId = params.userId;
-
-    if (ADMIN_USER_IDS.includes(userId)) {
-      return Response.json({ isPremium: true, subscriptionExpiry: null, active: true });
-    }
 
     const userDoc = await adminDb.collection('users').doc(userId).get();
 
@@ -22,8 +14,6 @@ export async function GET(req, { params }) {
 
     // Editable "unlimited" grant: in Firebase Console -> Firestore ->
     // users/{userId}, add a boolean field `unlimited` and set it to true.
-    // Takes effect immediately, no code change or redeploy needed. Set it
-    // back to false (or delete the field) to revoke.
     if (user.unlimited === true) {
       return Response.json({ isPremium: true, subscriptionExpiry: null, active: true });
     }

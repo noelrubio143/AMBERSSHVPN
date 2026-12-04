@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { getSubscription } from '@/lib/subscription';
 import { readRepoFile } from '@/lib/github-file';
+import { sealEnabled, readStoredConfig, sealConfig } from '@/lib/config-seal';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +40,21 @@ export async function GET(req) {
       return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': NO_STORE } });
     }
 
+    // New apps (protocol v2) send a one-time public key; they get the config sealed + signed for that
+    // request only. The APK holds no key that can decrypt anything.
+    const epk = req.headers.get('x-amber-epk') || '';
+    if (epk && sealEnabled()) {
+      const sealed = sealConfig(readStoredConfig(r.body), epk, userId);
+      return new Response(JSON.stringify(sealed), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ETag: etag, 'Cache-Control': NO_STORE },
+      });
+    }
+
+    // Old apps (no key header). Turn this off with LEGACY_CONFIG=off after everyone updated.
+    if (process.env.LEGACY_CONFIG === 'off') {
+      return Response.json({ error: 'Please update the app.' }, { status: 426, headers: { 'Cache-Control': NO_STORE } });
+    }
     return new Response(r.body, {
       status: 200,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', ETag: etag, 'Cache-Control': NO_STORE },

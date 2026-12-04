@@ -12,12 +12,6 @@ export async function GET(req, { params }) {
 
     const user = userDoc.data();
 
-    // Editable "unlimited" grant: in Firebase Console -> Firestore ->
-    // users/{userId}, add a boolean field `unlimited` and set it to true.
-    if (user.unlimited === true) {
-      return Response.json({ isPremium: true, subscriptionExpiry: null, active: true });
-    }
-
     const subscriptionExpiry = user.subscriptionExpiry || null;
     const active = subscriptionExpiry ? new Date(subscriptionExpiry) > new Date() : false;
 

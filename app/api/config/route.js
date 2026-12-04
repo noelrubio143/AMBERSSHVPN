@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { getSubscription } from '@/lib/subscription';
 import { readRepoFile } from '@/lib/github-file';
 import { sealEnabled, readStoredConfig, sealConfig } from '@/lib/config-seal';
+import { LIMITS, clientIp, hit, tooMany } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,10 +16,18 @@ const NO_STORE = 'private, no-store';
 
 export async function GET(req) {
   try {
+    // 1) per-IP limit first (also protects against garbage / guessing)
+    const ipRes = await hit('cfgip', clientIp(req), LIMITS.configIp);
+    if (!ipRes.ok) return tooMany(ipRes.retryAfter);
+
     const userId = new URL(req.url).searchParams.get('u') || '';
     if (!ID_RE.test(userId)) {
       return Response.json({ error: 'Bad request' }, { status: 400 });
     }
+
+    // 2) per-device limit (a real app asks only when the user taps UPDATE)
+    const uRes = await hit('cfgu', userId, LIMITS.configUser);
+    if (!uRes.ok) return tooMany(uRes.retryAfter);
 
     const { active } = await getSubscription(userId);
     const tier = active ? 'full' : 'trial';

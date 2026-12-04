@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { errorResponse } from '@/lib/payments';
 import { cleanupPayments } from '@/lib/cleanup';
+import { cleanupRateLimits } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,9 @@ export async function GET(req) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
   try {
-    return Response.json({ success: true, ...(await cleanupPayments()) });
+    const payments = await cleanupPayments();
+    const rateLimits = await cleanupRateLimits();
+    return Response.json({ success: true, ...payments, rateLimits });
   } catch (err) {
     return errorResponse(err);
   }

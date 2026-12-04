@@ -1,22 +1,15 @@
-import crypto from 'crypto';
+import { isAdmin, unauthorized } from '@/lib/admin-auth';
 import { errorResponse } from '@/lib/payments';
 import { cleanupPayments } from '@/lib/cleanup';
 import { cleanupRateLimits } from '@/lib/rate-limit';
 
-export const dynamic = 'force-dynamic';
-
-// Called automatically by Vercel Cron (see vercel.json) once a day.
-// Vercel sends  Authorization: Bearer <CRON_SECRET>  when the CRON_SECRET env var is set.
-export async function GET(req) {
-  const secret = process.env.CRON_SECRET || '';
-  const given = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  const h = (s) => crypto.createHash('sha256').update(s).digest();
-  if (secret.length < 16 || !given || !crypto.timingSafeEqual(h(secret), h(given))) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+// Admin only. Runs the auto-clean now (the app calls this every time the Payments tab loads).
+// Also clears expired rate-limit counters, so they don't pile up between the daily cron runs.
+export async function POST(req) {
+  if (!isAdmin(req)) return unauthorized();
   try {
     const payments = await cleanupPayments();
-    const rateLimits = await cleanupRateLimits();
+    const rateLimits = await cleanupRateLimits().catch(() => 0);
     return Response.json({ success: true, ...payments, rateLimits });
   } catch (err) {
     return errorResponse(err);

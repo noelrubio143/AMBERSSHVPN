@@ -15,3 +15,16 @@
 What this fixes: nobody can decrypt the config by unzipping the APK, replaying/capturing traffic, or faking the server.
 What it does NOT fix: a user who runs the app on a rooted phone can still read what the app is using at runtime.
 For that: short-lived per-device accounts (next step).
+
+# Device-bound panel token (panel-token v2)
+
+The app signs `panel-token|<userId>|<ts>` with a Keystore key and sends `pub`, `sig`, `ts`, `cert`.
+First valid request binds the public key to the user (`users/{userId}.devicePub`); later requests must match.
+
+Vercel env:
+- `REQUIRE_DEVICE_SIG` = `on` once most users updated (old apps get 426 "Please update the app."). Default: off.
+- `APP_CERT_SHA256`    = SHA-256 fingerprint(s) of your release signing cert (optional, weak: the app reports it itself).
+- `PANEL_SECRET` must stay equal to /etc/trial-portal.secret on every VPS.
+
+AMBERMANAGER -> "Reset device" calls `POST /api/admin/reset-device {userId}` (header x-admin-key) when a customer
+changes phone and sees "device does not match".

@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import { getSubscription } from '@/lib/subscription';
+import { adminDb } from '@/lib/firebase-admin';
+import { verifyDeviceSig, requireSig } from '@/lib/device-sig';
 
 // The app calls this when the user taps Panel / V2Ray. Only an ACTIVE subscriber gets a
 // short-lived, one-time token. The panel servers (server.py) verify it with the same
@@ -24,6 +26,36 @@ export async function POST(req) {
     const { active, expiryMs } = await getSubscription(userId);
     if (!active) {
       return Response.json({ error: 'Subscribers only. Subscribe to open this link.' }, { status: 403 });
+    }
+
+    // Device binding: only the phone that holds the Keystore key may get a token for this userId.
+    const sigBody = body.sig ? body : null;
+    const v = sigBody ? verifyDeviceSig(userId, sigBody) : { ok: false, reason: 'missing' };
+    if (!v.ok) {
+      if (requireSig() || sigBody) {
+        // A signature was sent but is wrong -> always refuse. No signature -> refuse only when REQUIRE_DEVICE_SIG=on.
+        const msg = v.reason === 'missing' ? 'Please update the app.' : 'Device check failed.';
+        return Response.json({ error: msg }, { status: v.reason === 'missing' ? 426 : 403 });
+      }
+      // Old app / no signature is tolerated only for users that never bound a device. Once bound, the key is
+      // mandatory, so a copied userId can not just leave the signature out.
+      const prev = await adminDb.collection('users').doc(userId).get();
+      if (prev.exists && prev.data().devicePub) {
+        return Response.json({ error: 'Device check failed.' }, { status: 403 });
+      }
+    } else {
+      const userRef = adminDb.collection('users').doc(userId);
+      const snap = await userRef.get();
+      const bound = snap.exists ? snap.data().devicePub : null;
+      if (bound && bound !== v.pub) {
+        return Response.json(
+          { error: 'This device does not match the one linked to this account. Ask the owner to reset it.' },
+          { status: 403 }
+        );
+      }
+      if (!bound) {
+        await userRef.set({ devicePub: v.pub, deviceBoundAt: new Date().toISOString() }, { merge: true });
+      }
     }
 
     const payload = b64u(JSON.stringify({

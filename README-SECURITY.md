@@ -28,3 +28,18 @@ Vercel env:
 
 AMBERMANAGER -> "Reset device" calls `POST /api/admin/reset-device {userId}` (header x-admin-key) when a customer
 changes phone and sees "device does not match".
+
+
+# Per-device short-lived accounts (`/api/account-token`)
+
+New route. The app asks for a 5-minute token that is good for ONE VPS host and ONE one-time app key (`epk`):
+`POST /api/account-token {userId, server, epk, pub, sig, ts, cert}`; `sig` is the Keystore signature over
+`account|<userId>|<ts>|<server>|<sha256(epk)>` (a signature for panel-token can not be replayed here).
+Only an active subscriber gets a token; the device key is bound like in panel-token (and a signature is always required).
+The app then sends the token to `server.py` (`POST /api/lease` on the VPS), which creates the account and answers
+encrypted for `epk`, so the plain-HTTP reply can not be read by anybody else, even with a captured token.
+
+Vercel env: nothing new. `PANEL_SECRET` must equal `/etc/trial-portal.secret` on every VPS (same as panel-token).
+Rate limits (`lib/rate-limit.js`): `acctIp` 120/min, `acctUser` 10 per 10 min (the app asks about once per 3 hours).
+In AMBERMANAGER tick "Dynamic account" on a profile (leave username / password / UUID empty). Old apps ignore the flag and
+would ask the user for a login, so publish a config with dynamic profiles only after the new AMBERV2RAY is released.

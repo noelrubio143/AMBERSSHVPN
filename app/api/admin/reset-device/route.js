@@ -1,5 +1,4 @@
-import { FieldValue } from 'firebase-admin/firestore';
-import { adminDb } from '@/lib/firebase-admin';
+import { adminDb, FieldValue } from '@/lib/firebase-admin';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
 import { errorResponse, HttpError } from '@/lib/payments';
 

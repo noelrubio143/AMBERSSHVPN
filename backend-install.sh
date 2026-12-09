@@ -1,5 +1,6 @@
 #!/bin/bash
-# AMBERSSHVPN backend (Next.js 14) -> VPS, via pm2 + Cloudflare Tunnel (walang cert, walang 80/443).
+# AMBERSSHVPN backend (Next.js 14 + SQLite) -> VPS, via pm2 + Cloudflare Tunnel (walang cert, walang 80/443).
+# Database: SQLite sa /opt/ambersshvpn/data/amber.db (may daily backup, 14 araw). Firebase ay para na lang sa push (opsyonal).
 # Usage:
 #   1) Sa Cloudflare Zero Trust > Networks > Tunnels: gumawa ng tunnel, kopyahin ang TOKEN.
 #      Public hostname: api.DOMAIN-MO  ->  Service: HTTP  localhost:3000
@@ -17,7 +18,7 @@ PORT=3000
 echo "[*] Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y >/dev/null
-apt-get install -y curl unzip ca-certificates >/dev/null
+apt-get install -y curl unzip ca-certificates sqlite3 build-essential python3 >/dev/null
 if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 18 ]; then
   curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
   apt-get install -y nodejs >/dev/null
@@ -48,6 +49,10 @@ CONFIG_SIGN_PRIVATE=
 CONFIG_FILE_SECRET=
 ADMIN_SECRET=
 CRON_SECRET=
+# Database (SQLite). Iwanang ganito.
+DB_PATH=/opt/ambersshvpn/data/amber.db
+# Firebase: PUSH NOTIFICATION na lang (alert sa AMBERMANAGER kapag may nag-avail) at para sa
+# scripts/migrate-firestore.mjs. Kung wala, gumagana pa rin ang lahat maliban sa push.
 FIREBASE_PROJECT_ID=
 FIREBASE_CLIENT_EMAIL=
 # isang linya, may \n, nasa loob ng double quotes:
@@ -65,7 +70,12 @@ EOF
   echo "[!] Punan muna: nano $DIR/.env.production  tapos ulitin ang command."
   exit 0
 fi
-grep -qE '^(PANEL_SECRET|CRON_SECRET|FIREBASE_PROJECT_ID)=.+' "$DIR/.env.production" || { echo "[!] Kulang pa ang laman ng .env.production"; exit 1; }
+for k in PANEL_SECRET CRON_SECRET ADMIN_SECRET; do
+  grep -qE "^$k=.{16,}" "$DIR/.env.production" || { echo "[!] Kulang ang $k sa .env.production"; exit 1; }
+done
+grep -q '^DB_PATH=' "$DIR/.env.production" || echo 'DB_PATH=/opt/ambersshvpn/data/amber.db' >> "$DIR/.env.production"
+mkdir -p "$DIR/data" /var/backups/ambersshvpn
+chmod 700 "$DIR/data" /var/backups/ambersshvpn
 chmod 600 "$DIR/.env.production"
 
 echo "[*] Build"
@@ -78,6 +88,12 @@ pm2 delete ambersshvpn >/dev/null 2>&1 || true
 pm2 start npm --name ambersshvpn -- start -- -H 127.0.0.1 -p $PORT
 pm2 save >/dev/null
 pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
+
+echo "[*] Daily SQLite backup (14 araw)"
+cat > /etc/cron.d/ambersshvpn-backup <<'EOF'
+30 19 * * * root f=/var/backups/ambersshvpn/amber-$(date +\%F).db; sqlite3 /opt/ambersshvpn/data/amber.db ".backup '$f'" && find /var/backups/ambersshvpn -name 'amber-*.db' -mtime +14 -delete
+EOF
+chmod 644 /etc/cron.d/ambersshvpn-backup
 
 echo "[*] Daily cleanup (kapalit ng Vercel cron)"
 CRON_SECRET=$(grep -oP '^CRON_SECRET=\K.*' "$DIR/.env.production" | tr -d '"' )
@@ -102,6 +118,10 @@ fi
 sleep 3
 echo -n "[*] Local test: "
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:$PORT/ || true
+echo
+echo "Kung may luma kang data sa Firebase (isang beses lang):"
+echo "  cd $DIR && node scripts/migrate-firestore.mjs --dry   # bilang muna"
+echo "  pm2 stop ambersshvpn && node scripts/migrate-firestore.mjs && pm2 start ambersshvpn"
 echo
 echo "Susunod:"
 echo "  curl -s https://api.DOMAIN-MO/user-status/test   # dapat sumagot ang backend"

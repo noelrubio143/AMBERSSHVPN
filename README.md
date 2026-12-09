@@ -36,3 +36,25 @@ CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
 ```
 
 Unang takbo: gagawa ng `/opt/ambersshvpn/.env.production` at titigil. Punan, tapos ulitin ang command. (Huwag ilagay ang token o `.env.production` sa repo.)
+
+
+---
+
+## Database: SQLite (wala nang Firestore)
+
+- Ang data (users, payments, manual_grants, adminDevices, rateLimits) ay nasa **isang file**: `/opt/ambersshvpn/data/amber.db` (`DB_PATH` sa `.env.production`).
+- Hindi nagbago ang API at ang `PANEL_SECRET` / token format, kaya **walang gagalawin sa MYSCRIPT, server.py o sa mga app**.
+- Firebase ay para na lang sa **push notification** (alert sa AMBERMANAGER kapag may nag-avail). Kung walang `FIREBASE_*`, laktaw ang push; gumagana pa rin ang lahat.
+- Daily backup: `/var/backups/ambersshvpn/amber-YYYY-MM-DD.db` (14 araw). Manual: `sqlite3 /opt/ambersshvpn/data/amber.db ".backup '/root/amber.db'"`.
+
+### Paglipat ng luma mong data (Firestore -> SQLite), isang beses lang
+
+```
+cd /opt/ambersshvpn
+node scripts/migrate-firestore.mjs --dry      # bilang lang ng bawat collection
+pm2 stop ambersshvpn
+node scripts/migrate-firestore.mjs            # kopya (hindi binubura ang Firestore)
+pm2 start ambersshvpn
+```
+
+Tingnan na magkapareho ang bilang ng Firestore at SQLite sa output bago i-delete ang kahit ano sa Firebase.

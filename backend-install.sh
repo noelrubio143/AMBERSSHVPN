@@ -7,6 +7,7 @@
 #   2) Ilagay ang AMBERSSHVPN-main.zip sa VPS, tapos:
 #        CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
 #      Unang takbo: gagawa ng /opt/ambersshvpn/.env.production template at titigil. Punan, tapos ulitin ang command.
+# Kasama sa install: zram (50% ng RAM) + 4GB swapfile, para hindi maubusan ng memory sa build.
 # Hindi nito ginagalaw ang gomux, trial-portal, xray o kahit anong script mo.
 set -e
 ZIP="${1:-/root/AMBERSSHVPN-main.zip}"
@@ -24,6 +25,49 @@ if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 18
   apt-get install -y nodejs >/dev/null
 fi
 command -v pm2 >/dev/null || npm i -g pm2 >/dev/null
+
+echo "[*] zram (dagdag na memory sa pamamagitan ng compression, para hindi maubusan sa build)"
+if swapon --noheadings --show=NAME 2>/dev/null | grep -q zram; then
+  echo "[i] May zram na, nilaktawan."
+elif modprobe zram 2>/dev/null; then
+  apt-get install -y zram-tools >/dev/null 2>&1 || true
+  PCT=50
+  printf 'ALGO=zstd\nPERCENT=%s\nPRIORITY=100\n' "$PCT" > /etc/default/zramswap
+  systemctl enable zramswap >/dev/null 2>&1 || true
+  systemctl restart zramswap >/dev/null 2>&1 || true
+  if swapon --noheadings --show=NAME 2>/dev/null | grep -q zram; then
+    echo "[*] Gumagana ang zram ($PCT% ng RAM)."
+  else
+    echo "[!] Hindi gumana ang zram. Tuloy ang install (tingnan: systemctl status zramswap)."
+  fi
+else
+  echo "[i] Walang zram module ang kernel ng VPS na ito. Nilaktawan (puwedeng gumawa ng swapfile)."
+fi
+
+echo "[*] Swapfile 4GB (pang-backup kapag naubos ang RAM at zram; mas mababa ang priority kaysa zram)"
+if swapon --noheadings --show=NAME 2>/dev/null | grep -qx /swapfile; then
+  echo "[i] May /swapfile na, nilaktawan."
+elif [ -e /swapfile ]; then
+  echo "[!] May /swapfile na hindi naka-on. Nilaktawan (huwag galawin)."
+else
+  FREE_MB=$(df -Pm / | awk 'NR==2{print $4}')
+  if [ "${FREE_MB:-0}" -lt 6144 ]; then
+    echo "[!] Kulang ang disk (${FREE_MB} MB libre, kailangan 6 GB). Nilaktawan ang swapfile."
+  else
+    sw_on(){ chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon -p 10 /swapfile; }
+    if fallocate -l 4G /swapfile 2>/dev/null && sw_on 2>/dev/null; then :
+    else
+      swapoff /swapfile 2>/dev/null || true; rm -f /swapfile
+      dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none && sw_on || rm -f /swapfile
+    fi
+    if swapon --noheadings --show=NAME 2>/dev/null | grep -qx /swapfile; then
+      grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw,pri=10 0 0' >> /etc/fstab
+      echo "[*] Gumagana ang 4GB swapfile."
+    else
+      echo "[!] Hindi gumana ang swapfile. Tuloy ang install."
+    fi
+  fi
+fi
 
 echo "[*] Code -> $DIR"
 mkdir -p "$DIR"

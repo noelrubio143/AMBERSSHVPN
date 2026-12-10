@@ -35,6 +35,17 @@ echo http://127.0.0.1:3000 > /etc/trial-portal.backend && systemctl restart tria
 CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
 ```
 
+**Kasama sa install ang dagdag na memory:** zram (50% ng RAM, naka-compress, mabilis) at isang 4GB swapfile (`/swapfile`) na pang-backup. Mas mataas ang priority ng zram, kaya ito ang unang gagamitin. Kailangan ng 6 GB na libreng disk para sa swapfile; kung kulang, nilalaktawan lang ito at tuloy ang install. Hindi ito lumalaktaw ng install kahit pumalya ang isa sa dalawa.
+
+Para tingnan: `swapon --show; free -h` (dapat may `/dev/zram0` at `/swapfile`).
+
+Para alisin:
+
+```
+systemctl disable --now zramswap
+swapoff /swapfile && rm /swapfile && sed -i '\#^/swapfile #d' /etc/fstab
+```
+
 Unang takbo: gagawa ng `/opt/ambersshvpn/.env.production` at titigil. Punan, tapos ulitin ang command. (Huwag ilagay ang token o `.env.production` sa repo.)
 
 

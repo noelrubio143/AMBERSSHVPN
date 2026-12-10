@@ -142,6 +142,7 @@ tools_menu(){
     echo " 5) Reset device ng customer"
     echo " 6) I-sync ang PANEL_SECRET sa trial-portal"
     echo " 7) I-restart ang cloudflared"
+    echo " 8) Auto-delete ng logs (pm2-logrotate)"
     echo " 0) Balik"
     read -rp "> " c
     case $c in
@@ -152,6 +153,7 @@ tools_menu(){
       5) reset_device; pause;;
       6) syncpanel; pause;;
       7) systemctl restart cloudflared && echo "OK"; pause;;
+      8) logrotate_setup; pause;;
       0) return;;
     esac
   done
@@ -276,6 +278,17 @@ mem_setup(){
     fi
   fi
   echo; swapon --show; free -h
+}
+
+logrotate_setup(){
+  clear; echo "== AUTO-DELETE NG LOGS (pm2-logrotate) =="; echo
+  pm2 describe pm2-logrotate >/dev/null 2>&1 || pm2 install pm2-logrotate || { echo "Hindi na-install."; return; }
+  pm2 set pm2-logrotate:max_size 10M >/dev/null
+  pm2 set pm2-logrotate:retain 7 >/dev/null
+  pm2 set pm2-logrotate:compress true >/dev/null
+  pm2 save >/dev/null 2>&1
+  echo "Naka-set: 10MB bawat file, 7 kopya (binubura ang lampas), compressed."
+  echo; du -sh /root/.pm2/logs 2>/dev/null
 }
 
 while :; do

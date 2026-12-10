@@ -81,6 +81,21 @@ Tingnan na magkapareho ang bilang ng Firestore at SQLite sa output bago i-delete
 
 Nasa menu ang lahat: status, transactions (hanapin ang GCash ref/user), pag-set ng secrets at config (nakatago ang tina-type), restart, logs, backup, cleanup, reset device, install/update mula sa zip, pagkuha ng `PINNED_PUBKEY` at paggawa ng bagong keypair. Hindi na kailangang tandaan ang mga command sa ibaba.
 
+**BAGONG VPS: deretso sa menu (unang install)**
+
+1. I-paste ito (isang beses lang). Bubuksan agad nito ang menu:
+
+```
+curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scripts/menu.sh -o /usr/local/bin/menu && chmod +x /usr/local/bin/menu && menu
+```
+
+2. Sa menu piliin ang **9** (dagdag memory: zram 50% + 4GB swapfile). Gawin ito bago mag-install kung maliit ang RAM.
+3. Piliin ang **5** (Install / Update), tapos **1** (i-download mula sa GitHub). Ilagay ang `CF_TUNNEL_TOKEN` kung meron. Sa unang takbo, gagawa ito ng `.env.production` at titigil.
+4. Bumalik sa `menu`, piliin ang **3** (Secrets at config) at punan ang bawat isa (nakatago ang tina-type).
+5. Piliin ulit ang **5**, tapos **1**. Magbi-build at magsisimula na ang backend.
+
+Pagkatapos, i-type lang ang `menu` kahit kailan.
+
 **Install, paraan 1 (galing sa GitHub, isang linya lang):**
 
 ```
@@ -108,7 +123,6 @@ D=${AMBER_DIR:-/opt/ambersshvpn}
 F=$D/.env.production
 DB=$D/data/amber.db
 [ "$(id -u)" = 0 ] || { echo "Gamitin bilang root"; exit 1; }
-[ -f "$F" ] || { echo "Walang $F"; exit 1; }
 
 get(){ grep -m1 "^$1=" "$F" | cut -d= -f2- | tr -d '"'; }
 setv(){ local t; t=$(mktemp); grep -v "^$1=" "$F" > "$t"; printf '%s=%s\n' "$1" "$2" >> "$t"; cat "$t" > "$F"; rm -f "$t"; chmod 600 "$F"; }
@@ -286,13 +300,26 @@ gen_keypair(){
 }
 install_backend(){
   clear; echo "== INSTALL / UPDATE =="; echo
-  local zip tok
-  read -rp "Path ng zip [/root/AMBERSSHVPN-main.zip]: " zip
-  zip=${zip:-/root/AMBERSSHVPN-main.zip}
-  [ -f "$zip" ] || { echo "Walang $zip"; return; }
+  local zip=/root/AMBERSSHVPN-main.zip tok c
+  local url=${AMBER_ZIP_URL:-https://github.com/noelrubio143/AMBERSSHVPN/archive/refs/heads/main.zip}
+  echo " 1) I-download ang pinakabago mula sa GitHub (inirerekomenda)"
+  echo " 2) Gamitin ang zip na nasa $zip"
+  echo " 0) Balik"
+  read -rp "> " c
+  case $c in
+    1) command -v curl >/dev/null || apt-get install -y curl >/dev/null 2>&1
+       curl -fsSL -m 180 -o "$zip" "$url" || { echo "Hindi na-download (private ang repo o walang net). Gamitin ang option 2."; return; };;
+    2) [ -f "$zip" ] || { echo "Walang $zip"; return; };;
+    *) return;;
+  esac
+  command -v unzip >/dev/null || apt-get install -y unzip >/dev/null 2>&1
+  unzip -p "$zip" '*/backend-install.sh' > /tmp/amber-bi.sh 2>/dev/null
+  [ -s /tmp/amber-bi.sh ] || { echo "Walang backend-install.sh sa zip."; return; }
   read -rp "CF_TUNNEL_TOKEN (Enter kung wala / naka-install na): " tok
-  ask "Ituloy ang install/update? (magre-rebuild at magre-restart ang app)" || return
-  CF_TUNNEL_TOKEN="$tok" bash "$D/backend-install.sh" "$zip"
+  ask "Ituloy ang install/update? (magre-rebuild at magre-restart ang app)" || { rm -f /tmp/amber-bi.sh; return; }
+  CF_TUNNEL_TOKEN="$tok" bash /tmp/amber-bi.sh "$zip"
+  rm -f /tmp/amber-bi.sh
+  echo; echo "Kung bago pa lang ito: punan ang secrets sa menu 3, tapos piliin ulit ang 5."
 }
 
 rl_view(){
@@ -332,10 +359,57 @@ rl_menu(){
   done
 }
 
+mem_setup(){
+  clear; echo "== DAGDAG NA MEMORY: zram 50% + 4GB swapfile =="; echo
+  ask "Ituloy?" || return
+  if swapon --noheadings --show=NAME 2>/dev/null | grep -q zram; then
+    echo "[i] May zram na."
+  elif modprobe zram 2>/dev/null; then
+    apt-get install -y zram-tools >/dev/null 2>&1
+    printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
+    systemctl enable zramswap >/dev/null 2>&1; systemctl restart zramswap >/dev/null 2>&1
+    swapon --noheadings --show=NAME 2>/dev/null | grep -q zram && echo "[*] Gumagana ang zram (50%)." || echo "[!] Hindi gumana ang zram (systemctl status zramswap)."
+  else
+    echo "[i] Walang zram module ang kernel ng VPS na ito."
+  fi
+  if swapon --noheadings --show=NAME 2>/dev/null | grep -qx /swapfile; then
+    echo "[i] May /swapfile na."
+  elif [ -e /swapfile ]; then
+    echo "[!] May /swapfile na hindi naka-on. Hindi ginalaw."
+  else
+    local free; free=$(df -Pm / | awk 'NR==2{print $4}')
+    if [ "${free:-0}" -lt 6144 ]; then
+      echo "[!] Kulang ang disk (${free} MB libre, kailangan 6 GB)."
+    else
+      sw_on(){ chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon -p 10 /swapfile; }
+      if ! { fallocate -l 4G /swapfile 2>/dev/null && sw_on 2>/dev/null; }; then
+        swapoff /swapfile 2>/dev/null; rm -f /swapfile
+        dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none && sw_on || rm -f /swapfile
+      fi
+      if swapon --noheadings --show=NAME 2>/dev/null | grep -qx /swapfile; then
+        grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw,pri=10 0 0' >> /etc/fstab
+        echo "[*] Gumagana ang 4GB swapfile."
+      else
+        echo "[!] Hindi gumana ang swapfile."
+      fi
+    fi
+  fi
+  echo; swapon --show; free -h
+}
+
 while :; do
   clear
   echo "===== AMBER BACKEND ====="
-  echo " 1) Status"
+   if [ ! -f "$F" ]; then
+    echo "(Wala pang .env.production: i-install muna.)"
+    echo " 5) Install / Update"
+    echo " 9) Dagdag memory (zram 50% + 4GB swap)"
+    echo " 0) Labas"
+    read -rp "> " c
+    case $c in 5) install_backend; pause;; 9) mem_setup; pause;; 0) clear; exit 0;; esac
+    continue
+  fi
+ echo " 1) Status"
   echo " 2) Transactions / customers"
   echo " 3) Secrets at config"
   echo " 4) Tools (restart, logs, backup)"
@@ -343,9 +417,10 @@ while :; do
   echo " 6) Ipakita ang PINNED_PUBKEY"
   echo " 7) Gumawa ng bagong keypair"
   echo " 8) Rate limit (tingnan / i-test)"
+  echo " 9) Dagdag memory (zram 50% + 4GB swap)"
   echo " 0) Labas"
   read -rp "> " c
-  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 8) rl_menu;; 0) clear; exit 0;; esac
+  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 8) rl_menu;; 9) mem_setup; pause;; 0) clear; exit 0;; esac
 done
 EOF
 chmod +x /usr/local/bin/menu
@@ -369,6 +444,7 @@ menu
 | 6 | Ipakita ang PINNED_PUBKEY | kinukuha ang public key mula sa `CONFIG_SIGN_PRIVATE` (ilagay sa app) |
 | 7 | Gumawa ng bagong keypair | bagong `CONFIG_SIGN_PRIVATE` at `PINNED_PUBKEY` |
 | 8 | Rate limit | tingnan ang counters (cfg/acct, na-block) at i-test kung gumagana (dapat 8 beses 403, tapos 429) |
+| 9 | Dagdag memory | zram 50% + 4GB swapfile (puwede kahit hindi pa naka-install ang backend) |
 
 > Babala sa #7: kapag pinalitan ang private key, hindi na magve-verify ang lumang app hangga't hindi napapalitan ang `PINNED_PUBKEY` at nare-release ang bagong APK. Huwag i-paste kahit saan ang `CONFIG_SIGN_PRIVATE`; ang public key lang ang puwede.
 

@@ -1,20 +1,21 @@
 #!/bin/bash
 # AMBERSSHVPN backend (Next.js 14 + SQLite) -> VPS, via pm2 + Cloudflare Tunnel (walang cert, walang 80/443).
 # Database: SQLite sa /opt/ambersshvpn/data/amber.db (may daily backup, 14 araw). Firebase ay para na lang sa push (opsyonal).
-# Usage:
-#   1) Sa Cloudflare Zero Trust > Networks > Tunnels: gumawa ng tunnel, kopyahin ang TOKEN.
-#      Public hostname: api.DOMAIN-MO  ->  Service: HTTP  localhost:3000
-#   2) Ilagay ang AMBERSSHVPN-main.zip sa VPS, tapos:
-#        CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
-#      Unang takbo: gagawa ng /opt/ambersshvpn/.env.production template at titigil. Punan, tapos ulitin ang command.
+# Usage (isang command lang, siya na ang kukuha ng code):
+#   bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
+#   Itatanong ang mga secret at tunnel token (Enter para laktawan, puwedeng ilagay sa "menu" mamaya).
+#   Opsyonal: CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh [/path/AMBERSSHVPN-main.zip]
+#   Sa Cloudflare tunnel, Public hostname: api.DOMAIN-MO  ->  Service: HTTP  localhost:3000
 # Kasama sa install: zram (50% ng RAM) + 4GB swapfile, para hindi maubusan ng memory sa build.
 # Hindi nito ginagalaw ang gomux, trial-portal, xray o kahit anong script mo.
 set -e
-ZIP="${1:-/root/AMBERSSHVPN-main.zip}"
+ZIP="${1:-}"
+URL=${AMBER_ZIP_URL:-https://github.com/noelrubio143/AMBERSSHVPN/archive/refs/heads/main.zip}
+SELF=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)
 DIR=/opt/ambersshvpn
 PORT=3000
 [ "$(id -u)" = 0 ] || { echo "Run as root"; exit 1; }
-[ -f "$ZIP" ] || { echo "Walang $ZIP"; exit 1; }
+[ -z "$ZIP" ] || [ -f "$ZIP" ] || { echo "Walang $ZIP"; exit 1; }
 
 echo "[*] Packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -71,11 +72,21 @@ fi
 
 echo "[*] Code -> $DIR"
 mkdir -p "$DIR"
-TMP=$(mktemp -d); unzip -oq "$ZIP" -d "$TMP"
-SRC=$(dirname "$(find "$TMP" -name package.json -not -path '*/node_modules/*' | head -1)")
-[ -f "$SRC/package.json" ] || { echo "Walang package.json sa zip"; exit 1; }
+TMP=$(mktemp -d)
+if [ -z "$ZIP" ] && [ -f "$SELF/package.json" ]; then
+  SRC="$SELF"            # nasa loob na ng na-extract na folder
+else
+  if [ -z "$ZIP" ]; then
+    echo "[*] Dina-download ang code mula sa GitHub"
+    ZIP="$TMP/main.zip"
+    curl -fsSL -m 180 -o "$ZIP" "$URL" || { echo "[!] Hindi na-download. Ibigay ang zip: bash backend-install.sh /path/zip"; exit 1; }
+  fi
+  unzip -oq "$ZIP" -d "$TMP/src"
+  SRC=$(dirname "$(find "$TMP/src" -name package.json -not -path '*/node_modules/*' | head -1)")
+fi
+[ -f "$SRC/package.json" ] || { echo "Walang package.json sa code"; exit 1; }
 # huwag burahin ang .env.production
-cp -a "$SRC"/. "$DIR"/
+[ "$SRC" -ef "$DIR" ] || cp -a "$SRC"/. "$DIR"/
 rm -rf "$TMP"
 
 # Ang command na "menu"
@@ -114,11 +125,27 @@ CONFIG_READ_TOKEN=
 # APP_CERT_SHA256=
 EOF
   )
-  echo "[!] Punan muna: nano $DIR/.env.production  tapos ulitin ang command."
-  exit 0
 fi
-for k in PANEL_SECRET CRON_SECRET ADMIN_SECRET; do
-  grep -qE "^$k=.{16,}" "$DIR/.env.production" || { echo "[!] Kulang ang $k sa .env.production"; exit 1; }
+ENVF="$DIR/.env.production"
+getv(){ grep -m1 "^$1=" "$ENVF" | cut -d= -f2- | tr -d '"'; }
+setv(){ local t; t=$(mktemp); grep -v "^$1=" "$ENVF" > "$t" || true; printf '%s=%s\n' "$1" "$2" >> "$t"; cat "$t" > "$ENVF"; rm -f "$t"; }
+if [ -t 0 ]; then
+  echo "[*] Mga setting (kopyahin mula sa Vercel). Enter = laktawan muna."
+  for k in PANEL_SECRET ADMIN_SECRET CONFIG_SIGN_PRIVATE CONFIG_FILE_SECRET CONFIG_READ_TOKEN CONFIG_REPO_OWNER CONFIG_REPO_NAME CONFIG_REPO_BRANCH; do
+    [ -z "$(getv $k)" ] || continue
+    v=""
+    case $k in
+      CONFIG_REPO_*) read -rp "  $k: " v || true;;
+      *) read -rsp "  $k (di makikita): " v || true; echo;;
+    esac
+    [ -z "$v" ] || setv $k "$v"
+  done
+fi
+# CRON_SECRET ay sa VPS lang ginagamit, kaya ligtas gawing random
+[ -n "$(getv CRON_SECRET)" ] || setv CRON_SECRET "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+BLANK=""
+for k in PANEL_SECRET ADMIN_SECRET CONFIG_SIGN_PRIVATE CONFIG_FILE_SECRET CONFIG_READ_TOKEN; do
+  [ -n "$(getv $k)" ] || BLANK="$BLANK $k"
 done
 grep -q '^DB_PATH=' "$DIR/.env.production" || echo 'DB_PATH=/opt/ambersshvpn/data/amber.db' >> "$DIR/.env.production"
 mkdir -p "$DIR/data" /var/backups/ambersshvpn
@@ -148,12 +175,17 @@ EOF
 chmod 644 /etc/cron.d/ambersshvpn-backup
 
 echo "[*] Daily cleanup (kapalit ng Vercel cron)"
-CRON_SECRET=$(grep -oP '^CRON_SECRET=\K.*' "$DIR/.env.production" | tr -d '"' )
+CRON_SECRET=$(getv CRON_SECRET)
 cat > /etc/cron.d/ambersshvpn-cleanup <<EOF
 0 20 * * * root curl -fsS -m 60 -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:$PORT/api/cron/cleanup >/var/log/ambersshvpn-cleanup.log 2>&1
 EOF
 chmod 600 /etc/cron.d/ambersshvpn-cleanup
 
+if [ -z "$CF_TUNNEL_TOKEN" ] && [ -t 0 ]; then
+  echo "[*] Cloudflare tunnel token (eyJ...). Enter = laktawan / panatilihin ang dati."
+  read -rsp "  Token (di makikita): " CF_TUNNEL_TOKEN || true; echo
+fi
+CF_TUNNEL_TOKEN="${CF_TUNNEL_TOKEN##* }"   # kung buong command ang na-paste, token lang ang kukunin
 if [ -n "$CF_TUNNEL_TOKEN" ]; then
   echo "[*] Cloudflare Tunnel"
   if ! command -v cloudflared >/dev/null; then
@@ -161,10 +193,12 @@ if [ -n "$CF_TUNNEL_TOKEN" ]; then
     curl -fsSL -o /tmp/cloudflared.deb "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$ARCH.deb"
     dpkg -i /tmp/cloudflared.deb >/dev/null
   fi
-  systemctl list-unit-files | grep -q '^cloudflared.service' || cloudflared service install "$CF_TUNNEL_TOKEN"
+  # palitan ang lumang service para magamit ang bagong token
+  if systemctl list-unit-files | grep -q '^cloudflared.service'; then cloudflared service uninstall >/dev/null 2>&1 || true; fi
+  cloudflared service install "$CF_TUNNEL_TOKEN"
   systemctl enable --now cloudflared >/dev/null 2>&1 || true
 else
-  echo "[i] Walang CF_TUNNEL_TOKEN - nilaktawan ang tunnel."
+  echo "[i] Walang bagong token - hindi ginalaw ang tunnel."
 fi
 
 sleep 3
@@ -175,6 +209,7 @@ echo "Kung may luma kang data sa Firebase (isang beses lang):"
 echo "  cd $DIR && node scripts/migrate-firestore.mjs --dry   # bilang muna"
 echo "  pm2 stop ambersshvpn && node scripts/migrate-firestore.mjs && pm2 start ambersshvpn"
 echo
+[ -z "$BLANK" ] || echo "[!] Blangko pa:$BLANK  -> i-type ang: menu"
 echo "Susunod:"
 echo "  curl -s https://api.DOMAIN-MO/user-status/test   # dapat sumagot ang backend"
 echo "  Sa bawat VPS:  echo https://api.DOMAIN-MO > /etc/trial-portal.backend && systemctl restart trial-portal"

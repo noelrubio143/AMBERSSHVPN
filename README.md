@@ -29,11 +29,15 @@ curl -s https://api.amberss.site/user-status/test
 echo http://127.0.0.1:3000 > /etc/trial-portal.backend && systemctl restart trial-portal
 ```
 
-**Kung kailangan ilipat ang backend sa ibang VPS:**
+**Kung kailangan ilipat ang backend sa ibang VPS (isang command lang, bilang root):**
 
 ```
-CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
+bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
 ```
+
+Siya na ang kukuha ng code, magtatanong ng mga secret (kopyahin mula sa dati) at ng tunnel token, magbi-build, at magpapaandar. Enter para laktawan ang isang tanong, tapos ilagay sa `menu` mamaya.
+
+**Hindi kasama ang database.** Kung buhay pa ang lumang VPS, kopyahin muna ang backup ng `/opt/ambersshvpn/data/amber.db` (menu, Tools, Backup).
 
 **Kasama sa install ang dagdag na memory:** zram (50% ng RAM, naka-compress, mabilis) at isang 4GB swapfile (`/swapfile`) na pang-backup. Mas mataas ang priority ng zram, kaya ito ang unang gagamitin. Kailangan ng 6 GB na libreng disk para sa swapfile; kung kulang, nilalaktawan lang ito at tuloy ang install. Hindi ito lumalaktaw ng install kahit pumalya ang isa sa dalawa.
 
@@ -48,7 +52,7 @@ systemctl disable --now zramswap
 swapoff /swapfile && rm /swapfile && sed -i '\#^/swapfile #d' /etc/fstab
 ```
 
-Unang takbo: gagawa ng `/opt/ambersshvpn/.env.production` at titigil. Punan, tapos ulitin ang command. (Huwag ilagay ang token o `.env.production` sa repo.)
+Ang mga secret ay nasa `/opt/ambersshvpn/.env.production`. (Huwag ilagay ang token o `.env.production` sa repo.)
 
 
 ---
@@ -92,9 +96,8 @@ curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scrip
 ```
 
 2. Sa menu piliin ang **9** (dagdag memory: zram 50% + 4GB swapfile). Gawin ito bago mag-install kung maliit ang RAM.
-3. Piliin ang **5** (Install / Update), tapos **1** (i-download mula sa GitHub). Ilagay ang `CF_TUNNEL_TOKEN` kung meron. Sa unang takbo, gagawa ito ng `.env.production` at titigil.
-4. Bumalik sa `menu`, piliin ang **3** (Secrets at config) at punan ang bawat isa (nakatago ang tina-type).
-5. Piliin ulit ang **5**, tapos **1**. Magbi-build at magsisimula na ang backend.
+3. Piliin ang **5** (Install / Update), tapos **1** (i-download mula sa GitHub). Ilagay ang `CF_TUNNEL_TOKEN` at ang mga secret kapag tinanong. Tuloy-tuloy na hanggang umandar ang backend.
+4. Kung may nilaktawan, punan sa `menu`, **3** (Secrets at config).
 
 Pagkatapos, i-type lang ang `menu` kahit kailan.
 
@@ -470,10 +473,10 @@ Tandaan: ang mga transaction ay nasa SQLite (`/opt/ambersshvpn/data/amber.db`), 
 ### 1. Unang install / paglipat sa bagong VPS
 
 ```
-CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
+bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
 ```
 
-Unang takbo: gagawa ng `.env.production` at titigil. Punan (`nano /opt/ambersshvpn/.env.production`), tapos ulitin ang command sa itaas.
+Isang takbo lang. Ang mga nilaktawang secret ay mailalagay sa `menu`.
 
 ### 2. Gumawa ng secrets (PANEL, ADMIN, CRON)
 
@@ -591,10 +594,10 @@ journalctl -u cloudflared -n 30 --no-pager
 systemctl restart cloudflared
 ```
 
-Kung wala pang tunnel sa VPS na ito:
+Kung wala pang tunnel sa VPS na ito (itatanong ang token):
 
 ```
-CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh /root/AMBERSSHVPN-main.zip
+bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
 ```
 
 Sa Cloudflare Zero Trust, ang Public hostname ay dapat `api.amberss.site` -> Service `HTTP` -> `localhost:3000`.

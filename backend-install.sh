@@ -133,6 +133,11 @@ npm run build
 echo "[*] pm2 (127.0.0.1:$PORT lang)"
 pm2 delete ambersshvpn >/dev/null 2>&1 || true
 pm2 start npm --name ambersshvpn -- start -- -H 127.0.0.1 -p $PORT
+echo "[*] Auto-delete ng pm2 logs (pm2-logrotate: 10MB bawat file, 7 kopya, compressed)"
+pm2 describe pm2-logrotate >/dev/null 2>&1 || pm2 install pm2-logrotate >/dev/null 2>&1 || echo "[!] Hindi na-install ang pm2-logrotate (menu > Tools > 8)."
+pm2 set pm2-logrotate:max_size 10M >/dev/null 2>&1 || true
+pm2 set pm2-logrotate:retain 7 >/dev/null 2>&1 || true
+pm2 set pm2-logrotate:compress true >/dev/null 2>&1 || true
 pm2 save >/dev/null
 pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
 

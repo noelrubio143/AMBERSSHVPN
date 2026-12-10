@@ -68,7 +68,7 @@ Tingnan na magkapareho ang bilang ng Firestore at SQLite sa output bago i-delete
 
 ### 0. MENU (ito ang pinakamadali: i-type lang `menu`)
 
-Nasa menu ang lahat: status, transactions (hanapin ang GCash ref/user), pag-set ng secrets at config (nakatago ang tina-type), restart, logs, backup, cleanup, reset device. Hindi na kailangang tandaan ang mga command sa ibaba.
+Nasa menu ang lahat: status, transactions (hanapin ang GCash ref/user), pag-set ng secrets at config (nakatago ang tina-type), restart, logs, backup, cleanup, reset device, install/update mula sa zip, pagkuha ng `PINNED_PUBKEY` at paggawa ng bagong keypair. Hindi na kailangang tandaan ang mga command sa ibaba.
 
 **Install, paraan 1** (kung nasa `/opt/ambersshvpn/scripts/menu.sh` na ang file, halimbawa pagkatapos i-upload ang bagong zip at takbuhin ang `backend-install.sh`, na kusa nang nag-i-install nito):
 
@@ -219,6 +219,39 @@ tools_menu(){
   done
 }
 
+show_pubkey(){
+  clear; echo "== PINNED_PUBKEY (public lang, ligtas ilagay sa app) =="; echo
+  local k; k=$(get CONFIG_SIGN_PRIVATE)
+  [ -n "$k" ] || { echo "Blangko ang CONFIG_SIGN_PRIVATE."; return; }
+  printf '%s' "$k" | base64 -d 2>/dev/null | openssl pkey -inform DER -pubout -outform DER 2>/dev/null | base64 -w0
+  echo; echo
+  echo "Kung walang lumabas, hindi base64 DER ang format ng key."
+}
+gen_keypair(){
+  clear; echo "== BAGONG KEYPAIR =="; echo
+  echo "BABALA: kapag pinalitan ang CONFIG_SIGN_PRIVATE, hindi na magve-verify ang lumang app"
+  echo "hangga't hindi mo napapalitan ang PINNED_PUBKEY at nare-release ang bagong APK."
+  ask "Sigurado ka bang gagawa ng bago?" || return
+  local out priv pub
+  out=$(cd "$D" && node scripts/gen-keys.mjs) || { echo "Pumalya ang gen-keys."; return; }
+  priv=$(printf '%s\n' "$out" | sed -n 's/^CONFIG_SIGN_PRIVATE=//p')
+  pub=$(printf '%s\n' "$out" | sed -n 's/^PINNED_PUBKEY=//p')
+  setv CONFIG_SIGN_PRIVATE "$priv"
+  echo "Nailagay ang bagong private key sa .env.production."
+  echo; echo "PINNED_PUBKEY=$pub"; echo
+  restart
+}
+install_backend(){
+  clear; echo "== INSTALL / UPDATE =="; echo
+  local zip tok
+  read -rp "Path ng zip [/root/AMBERSSHVPN-main.zip]: " zip
+  zip=${zip:-/root/AMBERSSHVPN-main.zip}
+  [ -f "$zip" ] || { echo "Walang $zip"; return; }
+  read -rp "CF_TUNNEL_TOKEN (Enter kung wala / naka-install na): " tok
+  ask "Ituloy ang install/update? (magre-rebuild at magre-restart ang app)" || return
+  CF_TUNNEL_TOKEN="$tok" bash "$D/backend-install.sh" "$zip"
+}
+
 while :; do
   clear
   echo "===== AMBER BACKEND ====="
@@ -226,9 +259,12 @@ while :; do
   echo " 2) Transactions / customers"
   echo " 3) Secrets at config"
   echo " 4) Tools (restart, logs, backup)"
+  echo " 5) Install / Update (zip)"
+  echo " 6) Ipakita ang PINNED_PUBKEY"
+  echo " 7) Gumawa ng bagong keypair"
   echo " 0) Labas"
   read -rp "> " c
-  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 0) clear; exit 0;; esac
+  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 0) clear; exit 0;; esac
 done
 EOF
 chmod +x /usr/local/bin/menu
@@ -239,6 +275,22 @@ Pagkatapos, kahit saan sa VPS:
 ```
 menu
 ```
+
+**Mga option sa main menu:**
+
+| # | Option | Gamit |
+|---|--------|-------|
+| 1 | Status | pm2, cloudflared, /pay check, haba ng bawat env |
+| 2 | Transactions / customers | buod, pending, hanapin ang GCash ref o user ID |
+| 3 | Secrets at config | tingnan o palitan ang laman ng `.env.production` |
+| 4 | Tools | restart, logs, backup, cleanup, reset device |
+| 5 | Install / Update (zip) | nagtatanong ng path ng zip at CF token, tapos tinatakbo ang `backend-install.sh` |
+| 6 | Ipakita ang PINNED_PUBKEY | kinukuha ang public key mula sa `CONFIG_SIGN_PRIVATE` (ilagay sa app) |
+| 7 | Gumawa ng bagong keypair | bagong `CONFIG_SIGN_PRIVATE` at `PINNED_PUBKEY` |
+
+> Babala sa #7: kapag pinalitan ang private key, hindi na magve-verify ang lumang app hangga't hindi napapalitan ang `PINNED_PUBKEY` at nare-release ang bagong APK. Huwag i-paste kahit saan ang `CONFIG_SIGN_PRIVATE`; ang public key lang ang puwede.
+
+**Pag-update gamit ang menu:** i-upload ang bagong zip sa `/root/AMBERSSHVPN-main.zip`, i-type ang `menu`, piliin ang `5`.
 
 Tandaan: ang mga transaction ay nasa SQLite (`/opt/ambersshvpn/data/amber.db`), hindi na sa Firebase. Ang Firebase ay lumang kopya na lang.
 

@@ -34,6 +34,9 @@ SRC=$(dirname "$(find "$TMP" -name package.json -not -path '*/node_modules/*' | 
 cp -a "$SRC"/. "$DIR"/
 rm -rf "$TMP"
 
+# Ang command na "menu"
+[ -f "$DIR/scripts/menu.sh" ] && install -m 755 "$DIR/scripts/menu.sh" /usr/local/bin/menu && echo "[*] Na-install ang command: menu"
+
 # Rate-limit: gamitin ang IP na inilagay ng Cloudflare (hindi mapepeke ng user ang XFF)
 if ! grep -q cf-connecting-ip "$DIR/lib/rate-limit.js"; then
   sed -i "s#const first = xff.split(',')\[0\].trim();#const first = (req.headers.get('cf-connecting-ip') || xff.split(',')[0]).trim();#" "$DIR/lib/rate-limit.js"

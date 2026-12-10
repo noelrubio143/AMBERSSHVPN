@@ -141,6 +141,28 @@ if [ -t 0 ]; then
     [ -z "$v" ] || setv $k "$v"
   done
 fi
+if [ -t 0 ] && { [ -z "$(getv FIREBASE_PROJECT_ID)" ] || [ -z "$(getv FIREBASE_CLIENT_EMAIL)" ] || [ -z "$(getv FIREBASE_PRIVATE_KEY)" ]; }; then
+  echo "[*] Firebase (para makuha ang dating data). Enter = laktawan."
+  read -rp "  FIREBASE_PROJECT_ID: " v || true; v=$(printf %s "$v" | tr -d '" ,'); [ -z "$v" ] || setv FIREBASE_PROJECT_ID "$v"
+  read -rp "  FIREBASE_CLIENT_EMAIL: " v || true; v=$(printf %s "$v" | tr -d '" ,'); [ -z "$v" ] || setv FIREBASE_CLIENT_EMAIL "$v"
+  echo "  FIREBASE_PRIVATE_KEY: i-paste ang buo (BEGIN hanggang END), tapos Enter. Hindi makikita."
+  key=""
+  while IFS= read -rs line; do
+    key="$key${key:+\\n}$line"
+    case $line in *"END PRIVATE KEY"*) break;; esac
+    [ -n "$key" ] || break
+    case $key in *BEGIN*) ;; *) break;; esac
+  done
+  while read -rs -t 1 _; do :; done   # itapon ang sobrang linya ng na-paste
+  echo
+  case $key in
+    *"-----BEGIN PRIVATE KEY-----"*"-----END PRIVATE KEY-----"*)
+      key=${key#*-----BEGIN PRIVATE KEY-----}; key=${key%%-----END PRIVATE KEY-----*}
+      setv FIREBASE_PRIVATE_KEY "\"-----BEGIN PRIVATE KEY-----${key}-----END PRIVATE KEY-----\\n\"";;
+    "") ;;
+    *) echo "[!] Hindi buo ang private key, hindi inilagay. Ulitin ang command mamaya.";;
+  esac
+fi
 # CRON_SECRET ay sa VPS lang ginagamit, kaya ligtas gawing random
 [ -n "$(getv CRON_SECRET)" ] || setv CRON_SECRET "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
 BLANK=""
@@ -156,6 +178,25 @@ echo "[*] Build"
 cd "$DIR"
 npm install --no-audit --no-fund >/dev/null
 npm run build
+
+# Kopyahin ang dating data mula Firestore (users, payments)
+if [ -n "$(getv FIREBASE_PROJECT_ID)" ] && [ -n "$(getv FIREBASE_CLIENT_EMAIL)" ] && [ -n "$(getv FIREBASE_PRIVATE_KEY)" ]; then
+  DBF=$(getv DB_PATH)
+  N=$(sqlite3 "$DBF" "select count(*) from docs where collection='users';" 2>/dev/null || true)
+  GO=y
+  if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+    GO=n
+    if [ -t 0 ]; then
+      echo "[!] May $N user na sa database. Ang galing Firebase ang papalit sa magkaparehong record."
+      read -rp "    Kopyahin pa rin mula Firebase? [y/N] " GO || true
+    fi
+  fi
+  if [ "$GO" = y ] || [ "$GO" = Y ]; then
+    echo "[*] Kinokopya ang data mula Firebase"
+    [ ! -f "$DBF" ] || sqlite3 "$DBF" ".backup '/var/backups/ambersshvpn/amber-bago-migrate-$(date +%F-%H%M).db'"
+    DB_PATH="$DBF" node scripts/migrate-firestore.mjs || echo "[!] Pumalya ang pagkopya (tingnan ang error sa itaas). Tuloy ang install."
+  fi
+fi
 
 echo "[*] pm2 (127.0.0.1:$PORT lang)"
 pm2 delete ambersshvpn >/dev/null 2>&1 || true
@@ -204,10 +245,6 @@ fi
 sleep 3
 echo -n "[*] Local test: "
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:$PORT/ || true
-echo
-echo "Kung may luma kang data sa Firebase (isang beses lang):"
-echo "  cd $DIR && node scripts/migrate-firestore.mjs --dry   # bilang muna"
-echo "  pm2 stop ambersshvpn && node scripts/migrate-firestore.mjs && pm2 start ambersshvpn"
 echo
 [ -z "$BLANK" ] || echo "[!] Blangko pa:$BLANK  -> i-type ang: menu"
 echo "Susunod:"

@@ -35,9 +35,9 @@ echo http://127.0.0.1:3000 > /etc/trial-portal.backend && systemctl restart tria
 bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
 ```
 
-Siya na ang kukuha ng code, magtatanong ng mga secret (kopyahin mula sa dati) at ng tunnel token, magbi-build, at magpapaandar. Enter para laktawan ang isang tanong, tapos ilagay sa `menu` mamaya.
+Siya na ang kukuha ng code, magtatanong ng mga secret (kopyahin mula sa dati), ng Firebase (para kopyahin ang dating data) at ng tunnel token, magbi-build, at magpapaandar. Enter para laktawan ang isang tanong, tapos ilagay sa `menu` mamaya.
 
-**Hindi kasama ang database.** Kung buhay pa ang lumang VPS, kopyahin muna ang backup ng `/opt/ambersshvpn/data/amber.db` (menu, Tools, Backup).
+**Para madala ang pinakabagong data:** sa lumang VPS, `menu`, **4** (Tools), **3** (Backup). Kopyahin ang backup na iyon sa bagong VPS bilang `/root/amber.db` BAGO i-run ang command. Kusa itong ibabalik (at hindi na kokopya mula Firebase, na luma na).
 
 **Kasama sa install ang dagdag na memory:** zram (50% ng RAM, naka-compress, mabilis) at isang 4GB swapfile (`/swapfile`) na pang-backup. Mas mataas ang priority ng zram, kaya ito ang unang gagamitin. Kailangan ng 6 GB na libreng disk para sa swapfile; kung kulang, nilalaktawan lang ito at tuloy ang install. Hindi ito lumalaktaw ng install kahit pumalya ang isa sa dalawa.
 

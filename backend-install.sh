@@ -163,6 +163,17 @@ if [ -t 0 ] && { [ -z "$(getv FIREBASE_PROJECT_ID)" ] || [ -z "$(getv FIREBASE_C
     *) echo "[!] Hindi buo ang private key, hindi inilagay. Ulitin ang command mamaya.";;
   esac
 fi
+if [ -t 0 ]; then
+  echo "[*] Opsyonal (Enter lang kung hindi sigurado; puwedeng hindi gumana ang lumang app kapag mali)"
+  if [ -z "$(getv LEGACY_CONFIG)" ]; then
+    read -rp "  LEGACY_CONFIG (off = tanggihan ang lumang app): " v || true
+    case $v in off) setv LEGACY_CONFIG off;; "") ;; *) echo "[!] 'off' lang ang tinatanggap, nilaktawan.";; esac
+  fi
+  if [ -z "$(getv REQUIRE_DEVICE_SIG)" ]; then
+    read -rp "  REQUIRE_DEVICE_SIG (on = pirma ng device ay kailangan): " v || true
+    case $v in on) setv REQUIRE_DEVICE_SIG on;; "") ;; *) echo "[!] 'on' lang ang tinatanggap, nilaktawan.";; esac
+  fi
+fi
 # CRON_SECRET ay sa VPS lang ginagamit, kaya ligtas gawing random
 [ -n "$(getv CRON_SECRET)" ] || setv CRON_SECRET "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
 BLANK=""
@@ -179,8 +190,39 @@ cd "$DIR"
 npm install --no-audit --no-fund >/dev/null
 npm run build
 
-# Kopyahin ang dating data mula Firestore (users, payments)
-if [ -n "$(getv FIREBASE_PROJECT_ID)" ] && [ -n "$(getv FIREBASE_CLIENT_EMAIL)" ] && [ -n "$(getv FIREBASE_PRIVATE_KEY)" ]; then
+# Ibalik ang backup mula sa lumang VPS: ilagay lang sa /root/amber.db (o /root/amber-*.db) bago i-run
+RESTORED=""
+BK=${AMBER_DB:-$(ls -t /root/amber*.db 2>/dev/null | head -1 || true)}
+if [ -n "$BK" ] && [ -f "$BK" ]; then
+  DBF=$(getv DB_PATH)
+  USERS_BK=$(sqlite3 "$BK" "select count(*) from docs where collection='users';" 2>/dev/null || true)
+  if ! [ "${USERS_BK:-0}" -gt 0 ] 2>/dev/null || [ "$(sqlite3 "$BK" 'PRAGMA integrity_check;' 2>/dev/null)" != ok ]; then
+    echo "[!] Sira o walang user ang $BK, hindi ibinalik."
+  else
+    N=$(sqlite3 "$DBF" "select count(*) from docs where collection='users';" 2>/dev/null || true)
+    GO=y
+    if [ "${N:-0}" -gt 0 ] 2>/dev/null; then
+      GO=n
+      if [ -t 0 ]; then
+        echo "[!] May $N user na sa database. PAPALITAN ito ng $BK ($USERS_BK user)."
+        read -rp "    Ituloy ang restore? [y/N] " GO || true
+      fi
+    fi
+    if [ "$GO" = y ] || [ "$GO" = Y ]; then
+      echo "[*] Ibinabalik ang database mula $BK ($USERS_BK user)"
+      pm2 stop ambersshvpn >/dev/null 2>&1 || true
+      [ ! -f "$DBF" ] || sqlite3 "$DBF" ".backup '/var/backups/ambersshvpn/amber-bago-restore-$(date +%F-%H%M%S).db'"
+      sqlite3 "$BK" ".backup '$DBF.bago'"
+      rm -f "$DBF-wal" "$DBF-shm"
+      mv "$DBF.bago" "$DBF"; chmod 600 "$DBF"
+      mv "$BK" "$BK.naibalik"   # para hindi maulit sa susunod na takbo
+      RESTORED=1
+    fi
+  fi
+fi
+
+# Kopyahin ang dating data mula Firestore (users, payments) - kung walang na-restore na backup
+if [ -z "$RESTORED" ] && [ -n "$(getv FIREBASE_PROJECT_ID)" ] && [ -n "$(getv FIREBASE_CLIENT_EMAIL)" ] && [ -n "$(getv FIREBASE_PRIVATE_KEY)" ]; then
   DBF=$(getv DB_PATH)
   N=$(sqlite3 "$DBF" "select count(*) from docs where collection='users';" 2>/dev/null || true)
   GO=y

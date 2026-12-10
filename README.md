@@ -129,6 +129,23 @@ pay_summary(){
 pay_list(){ # $1 = where clause extra, $2 = limit
   q "select id, coalesce(json_extract(data,'\$.amount'),0), json_extract(data,'\$.months')||'mo', json_extract(data,'\$.status'), substr(coalesce(json_extract(data,'\$.paidAt'),json_extract(data,'\$.createdAt'),''),1,10), substr(json_extract(data,'\$.userId'),1,8) from docs where collection='payments' $1 order by coalesce(json_extract(data,'\$.paidAt'),json_extract(data,'\$.createdAt')) desc limit $2;"
 }
+adm_post(){ # $1 = path, $2 = reference
+  curl -s -m 30 -X POST "http://127.0.0.1:3000/api/admin/$1" -H "Content-Type: application/json" -H "x-admin-key: $(get ADMIN_SECRET)" -d "{\"reference\":\"$2\"}"; echo
+}
+approve_pay(){
+  echo "== MANUAL APPROVE =="; echo "Pending ngayon (ref | amount | buwan | status | petsa | user):"
+  pay_list "and json_extract(data,'\$.status')='pending'" 50
+  echo; read -rp "GCash ref na i-a-approve (Enter para kanselahin): " r; r=$(clean "$r"); [ -z "$r" ] && return
+  ask "Nakita mo na ba sa GCash ang pera na may ref $r at tamang amount?" || { echo "Kinansela."; return; }
+  adm_post approve "$r"
+}
+reject_pay(){
+  echo "== I-REJECT (peke o maling ref) =="
+  pay_list "and json_extract(data,'\$.status')='pending'" 50
+  echo; read -rp "GCash ref na i-re-reject (Enter para kanselahin): " r; r=$(clean "$r"); [ -z "$r" ] && return
+  ask "I-reject ang $r? (hindi mabibigyan ng subscription)" || { echo "Kinansela."; return; }
+  adm_post reject "$r"
+}
 pay_menu(){
   while :; do
     clear; echo "== TRANSACTIONS =="; echo "(ref | amount | buwan | status | petsa | user)"; echo
@@ -137,6 +154,8 @@ pay_menu(){
     echo " 3) Pending"
     echo " 4) Hanapin (GCash ref o user ID)"
     echo " 5) Lahat ng user na active ngayon"
+    echo " 6) MANUAL APPROVE (GCash ref)"
+    echo " 7) I-reject ang pending"
     echo " 0) Balik"
     read -rp "> " c
     case $c in
@@ -145,6 +164,8 @@ pay_menu(){
       3) pay_list "and json_extract(data,'\$.status')='pending'" 50; pause;;
       4) read -rp "Ref o user ID: " s; s=$(clean "$s"); [ -n "$s" ] && pay_list "and (upper(id)=upper('$s') or json_extract(data,'\$.userId')='$s')" 20; pause;;
       5) q "select id, json_extract(data,'\$.subscriptionExpiry') from docs where collection='users' and json_extract(data,'\$.subscriptionExpiry') > strftime('%Y-%m-%dT%H:%M:%fZ','now') order by 2 desc limit 100;"; pause;;
+      6) approve_pay; pause;;
+      7) reject_pay; pause;;
       0) return;;
     esac
   done
@@ -263,6 +284,43 @@ install_backend(){
   CF_TUNNEL_TOKEN="$tok" bash "$D/backend-install.sh" "$zip"
 }
 
+rl_view(){
+  clear; echo "== RATE LIMIT =="; echo
+  echo "Limit: cfgip 60/min | cfgu 8/min | acctip 120/min | acctu 10 sa 10 min"
+  local now n; now=$(date +%s)000
+  n=$(q "select count(*) from docs where collection='rateLimits' and json_extract(data,'\$.exp') > $now;")
+  echo; echo "Aktibong counter: $n"
+  if [ "${n:-0}" -gt 0 ]; then
+    echo "(scope | counter | kabuuang request | pinakamataas | na-block)"
+    q "select json_extract(data,'\$.scope'), count(*), sum(json_extract(data,'\$.n')), max(json_extract(data,'\$.n')), sum(case when (json_extract(data,'\$.scope')='cfgip' and json_extract(data,'\$.n')>60) or (json_extract(data,'\$.scope')='cfgu' and json_extract(data,'\$.n')>8) or (json_extract(data,'\$.scope')='acctip' and json_extract(data,'\$.n')>120) or (json_extract(data,'\$.scope')='acctu' and json_extract(data,'\$.n')>10) then 1 else 0 end) from docs where collection='rateLimits' and json_extract(data,'\$.exp') > $now group by 1 order by 1;"
+  else
+    echo "Wala pang request ngayon. (Normal kung walang gumagamit sa huling ilang minuto.)"
+  fi
+  echo; echo "Huling 10 counter (scope | request | hanggang, UTC):"
+  q "select json_extract(data,'\$.scope'), json_extract(data,'\$.n'), datetime(json_extract(data,'\$.exp')/1000,'unixepoch') from docs where collection='rateLimits' order by json_extract(data,'\$.exp') desc limit 10;"
+  echo; echo "cfg = kumukuha ng config | acct = nagre-renew ng token/panel"
+  echo "na-block = counter na lumampas sa limit (nakakuha ng 429)"
+  echo "Binubura ng daily cleanup ang mga luma."
+}
+rl_test(){
+  clear; echo "== TEST NG RATE LIMIT =="; echo
+  echo "10 request sa /api/config gamit ang peking device ID. Dapat: 8 beses 403, tapos 429."
+  local u=test$RANDOM$RANDOM i out=""
+  for i in $(seq 1 10); do out="$out$(curl -s -o /dev/null -w '%{http_code}' -m 8 "http://127.0.0.1:3000/api/config?u=$u") "; done
+  echo; echo "Resulta: $out"; echo
+  case "$out" in *429*) echo "GUMAGANA ang rate limit.";; *) echo "Walang 429. Tingnan: pm2 logs ambersshvpn --err";; esac
+}
+rl_menu(){
+  while :; do
+    clear; echo "== RATE LIMIT =="; echo
+    echo " 1) Tingnan ang counters"
+    echo " 2) I-test kung gumagana (10 request)"
+    echo " 0) Balik"
+    read -rp "> " c
+    case $c in 1) rl_view; pause;; 2) rl_test; pause;; 0) return;; esac
+  done
+}
+
 while :; do
   clear
   echo "===== AMBER BACKEND ====="
@@ -273,9 +331,10 @@ while :; do
   echo " 5) Install / Update (zip)"
   echo " 6) Ipakita ang PINNED_PUBKEY"
   echo " 7) Gumawa ng bagong keypair"
+  echo " 8) Rate limit (tingnan / i-test)"
   echo " 0) Labas"
   read -rp "> " c
-  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 0) clear; exit 0;; esac
+  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 8) rl_menu;; 0) clear; exit 0;; esac
 done
 EOF
 chmod +x /usr/local/bin/menu
@@ -292,12 +351,13 @@ menu
 | # | Option | Gamit |
 |---|--------|-------|
 | 1 | Status | pm2, cloudflared, /pay check, haba ng bawat env |
-| 2 | Transactions / customers | buod, pending, hanapin ang GCash ref o user ID |
+| 2 | Transactions / customers | buod, pending, hanapin ang GCash ref o user ID. Nandito rin ang **6) MANUAL APPROVE** at **7) I-reject** |
 | 3 | Secrets at config | tingnan o palitan ang laman ng `.env.production` |
 | 4 | Tools | restart, logs, backup, cleanup, reset device |
 | 5 | Install / Update (zip) | nagtatanong ng path ng zip at CF token, tapos tinatakbo ang `backend-install.sh` |
 | 6 | Ipakita ang PINNED_PUBKEY | kinukuha ang public key mula sa `CONFIG_SIGN_PRIVATE` (ilagay sa app) |
 | 7 | Gumawa ng bagong keypair | bagong `CONFIG_SIGN_PRIVATE` at `PINNED_PUBKEY` |
+| 8 | Rate limit | tingnan ang counters (cfg/acct, na-block) at i-test kung gumagana (dapat 8 beses 403, tapos 429) |
 
 > Babala sa #7: kapag pinalitan ang private key, hindi na magve-verify ang lumang app hangga't hindi napapalitan ang `PINNED_PUBKEY` at nare-release ang bagong APK. Huwag i-paste kahit saan ang `CONFIG_SIGN_PRIVATE`; ang public key lang ang puwede.
 

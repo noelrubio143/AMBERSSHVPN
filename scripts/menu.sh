@@ -11,7 +11,13 @@ len(){ printf %s "$(get "$1")" | wc -c; }
 pause(){ echo; read -rp "[Enter] balik sa menu " _; }
 ask(){ local a; read -rp "$1 [y/N] " a; [ "$a" = y ] || [ "$a" = Y ]; }
 clean(){ printf %s "$1" | tr -cd 'A-Za-z0-9_-'; }
-restart(){ (cd "$D" && pm2 restart ambersshvpn --update-env >/dev/null 2>&1) && echo "Na-restart ang app." || echo "Pumalya ang restart."; }
+restart(){
+  ( cd "$D" || exit 1
+    if pm2 describe ambersshvpn >/dev/null 2>&1; then pm2 restart ambersshvpn --update-env >/dev/null 2>&1
+    elif [ -d .next ]; then pm2 start npm --name ambersshvpn -- start -- -H 127.0.0.1 -p 3000 >/dev/null 2>&1 && pm2 save >/dev/null 2>&1
+    else exit 1; fi
+  ) && echo "Na-restart ang app." || echo "Pumalya ang restart. Patakbuhin ang install (backend-install.sh)."
+}
 fixcron(){ printf '0 20 * * * root curl -fsS -m 60 -H "Authorization: Bearer %s" http://127.0.0.1:3000/api/cron/cleanup >/var/log/ambersshvpn-cleanup.log 2>&1\n' "$(get CRON_SECRET)" > /etc/cron.d/ambersshvpn-cleanup; chmod 600 /etc/cron.d/ambersshvpn-cleanup; echo "Na-update ang cleanup cron."; }
 q(){ sqlite3 -separator ' | ' "$DB" "$1"; }
 

@@ -70,11 +70,22 @@ Tingnan na magkapareho ang bilang ng Firestore at SQLite sa output bago i-delete
 
 Nasa menu ang lahat: status, transactions (hanapin ang GCash ref/user), pag-set ng secrets at config (nakatago ang tina-type), restart, logs, backup, cleanup, reset device, install/update mula sa zip, pagkuha ng `PINNED_PUBKEY` at paggawa ng bagong keypair. Hindi na kailangang tandaan ang mga command sa ibaba.
 
-**Install, paraan 1** (kung nasa `/opt/ambersshvpn/scripts/menu.sh` na ang file, halimbawa pagkatapos i-upload ang bagong zip at takbuhin ang `backend-install.sh`, na kusa nang nag-i-install nito):
+**Install, paraan 1 (galing sa GitHub, isang linya lang):**
 
 ```
-install -m 755 /opt/ambersshvpn/scripts/menu.sh /usr/local/bin/menu
+curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scripts/menu.sh -o /usr/local/bin/menu && chmod +x /usr/local/bin/menu && menu
 ```
+
+Kung private ang repo, hindi ito gagana (404). Gamitin ang paraan 2.
+
+**Pang-update ng backend mula sa GitHub:**
+
+```
+curl -fsSL -o /root/AMBERSSHVPN-main.zip https://github.com/noelrubio143/AMBERSSHVPN/archive/refs/heads/main.zip
+menu
+```
+
+Piliin ang `5` (Install / Update), tapos Enter lang sa path ng zip.
 
 **Install, paraan 2** (kung wala pa ang file sa VPS: i-paste ang buong block, isang beses lang):
 
@@ -290,7 +301,7 @@ menu
 
 > Babala sa #7: kapag pinalitan ang private key, hindi na magve-verify ang lumang app hangga't hindi napapalitan ang `PINNED_PUBKEY` at nare-release ang bagong APK. Huwag i-paste kahit saan ang `CONFIG_SIGN_PRIVATE`; ang public key lang ang puwede.
 
-**Pag-update gamit ang menu:** i-upload ang bagong zip sa `/root/AMBERSSHVPN-main.zip`, i-type ang `menu`, piliin ang `5`.
+**Pag-update gamit ang menu:** ilagay ang bagong zip sa `/root/AMBERSSHVPN-main.zip` (i-download mula sa GitHub gaya ng nasa itaas), i-type ang `menu`, piliin ang `5`.
 
 Tandaan: ang mga transaction ay nasa SQLite (`/opt/ambersshvpn/data/amber.db`), hindi na sa Firebase. Ang Firebase ay lumang kopya na lang.
 

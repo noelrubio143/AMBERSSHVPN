@@ -137,6 +137,39 @@ tools_menu(){
   done
 }
 
+show_pubkey(){
+  clear; echo "== PINNED_PUBKEY (public lang, ligtas ilagay sa app) =="; echo
+  local k; k=$(get CONFIG_SIGN_PRIVATE)
+  [ -n "$k" ] || { echo "Blangko ang CONFIG_SIGN_PRIVATE."; return; }
+  printf '%s' "$k" | base64 -d 2>/dev/null | openssl pkey -inform DER -pubout -outform DER 2>/dev/null | base64 -w0
+  echo; echo
+  echo "Kung walang lumabas, hindi base64 DER ang format ng key."
+}
+gen_keypair(){
+  clear; echo "== BAGONG KEYPAIR =="; echo
+  echo "BABALA: kapag pinalitan ang CONFIG_SIGN_PRIVATE, hindi na magve-verify ang lumang app"
+  echo "hangga't hindi mo napapalitan ang PINNED_PUBKEY at nare-release ang bagong APK."
+  ask "Sigurado ka bang gagawa ng bago?" || return
+  local out priv pub
+  out=$(cd "$D" && node scripts/gen-keys.mjs) || { echo "Pumalya ang gen-keys."; return; }
+  priv=$(printf '%s\n' "$out" | sed -n 's/^CONFIG_SIGN_PRIVATE=//p')
+  pub=$(printf '%s\n' "$out" | sed -n 's/^PINNED_PUBKEY=//p')
+  setv CONFIG_SIGN_PRIVATE "$priv"
+  echo "Nailagay ang bagong private key sa .env.production."
+  echo; echo "PINNED_PUBKEY=$pub"; echo
+  restart
+}
+install_backend(){
+  clear; echo "== INSTALL / UPDATE =="; echo
+  local zip tok
+  read -rp "Path ng zip [/root/AMBERSSHVPN-main.zip]: " zip
+  zip=${zip:-/root/AMBERSSHVPN-main.zip}
+  [ -f "$zip" ] || { echo "Walang $zip"; return; }
+  read -rp "CF_TUNNEL_TOKEN (Enter kung wala / naka-install na): " tok
+  ask "Ituloy ang install/update? (magre-rebuild at magre-restart ang app)" || return
+  CF_TUNNEL_TOKEN="$tok" bash "$D/backend-install.sh" "$zip"
+}
+
 while :; do
   clear
   echo "===== AMBER BACKEND ====="
@@ -144,7 +177,10 @@ while :; do
   echo " 2) Transactions / customers"
   echo " 3) Secrets at config"
   echo " 4) Tools (restart, logs, backup)"
+  echo " 5) Install / Update (zip)"
+  echo " 6) Ipakita ang PINNED_PUBKEY"
+  echo " 7) Gumawa ng bagong keypair"
   echo " 0) Labas"
   read -rp "> " c
-  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 0) clear; exit 0;; esac
+  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 0) clear; exit 0;; esac
 done

@@ -1,0 +1,150 @@
+#!/bin/bash
+# AMBER backend menu. I-type lang:  menu
+D=${AMBER_DIR:-/opt/ambersshvpn}
+F=$D/.env.production
+DB=$D/data/amber.db
+[ "$(id -u)" = 0 ] || { echo "Gamitin bilang root"; exit 1; }
+[ -f "$F" ] || { echo "Walang $F"; exit 1; }
+
+get(){ grep -m1 "^$1=" "$F" | cut -d= -f2- | tr -d '"'; }
+setv(){ local t; t=$(mktemp); grep -v "^$1=" "$F" > "$t"; printf '%s=%s\n' "$1" "$2" >> "$t"; cat "$t" > "$F"; rm -f "$t"; chmod 600 "$F"; }
+len(){ printf %s "$(get "$1")" | wc -c; }
+pause(){ echo; read -rp "[Enter] balik sa menu " _; }
+ask(){ local a; read -rp "$1 [y/N] " a; [ "$a" = y ] || [ "$a" = Y ]; }
+clean(){ printf %s "$1" | tr -cd 'A-Za-z0-9_-'; }
+restart(){ (cd "$D" && pm2 restart ambersshvpn --update-env >/dev/null 2>&1) && echo "Na-restart ang app." || echo "Pumalya ang restart."; }
+fixcron(){ printf '0 20 * * * root curl -fsS -m 60 -H "Authorization: Bearer %s" http://127.0.0.1:3000/api/cron/cleanup >/var/log/ambersshvpn-cleanup.log 2>&1\n' "$(get CRON_SECRET)" > /etc/cron.d/ambersshvpn-cleanup; chmod 600 /etc/cron.d/ambersshvpn-cleanup; echo "Na-update ang cleanup cron."; }
+q(){ sqlite3 -separator ' | ' "$DB" "$1"; }
+
+status(){
+  clear; echo "== STATUS =="
+  pm2 list 2>/dev/null | grep -E "name|ambersshvpn"
+  echo "cloudflared: $(systemctl is-active cloudflared 2>/dev/null)"
+  echo "local  /pay: $(curl -s -o /dev/null -w '%{http_code}' -m 8 http://127.0.0.1:3000/pay)"
+  echo "public /pay: $(curl -s -o /dev/null -w '%{http_code}' -m 8 https://api.amberss.site/pay)"
+  echo; echo "Haba ng env (0 = blangko):"
+  awk -F= '/^[A-Z_]+=/{v=$0; sub(/^[^=]*=/,"",v); printf "  %-22s %s\n",$1,length(v)}' "$F"
+  pause
+}
+
+pay_summary(){
+  echo "== BUOD =="
+  q "select json_extract(data,'\$.status'), count(*), coalesce(sum(json_extract(data,'\$.amount')),0) from docs where collection='payments' group by 1;"
+  echo "users: $(q "select count(*) from docs where collection='users';")"
+  echo "active: $(q "select count(*) from docs where collection='users' and json_extract(data,'\$.subscriptionExpiry') > strftime('%Y-%m-%dT%H:%M:%fZ','now');")"
+}
+pay_list(){ # $1 = where clause extra, $2 = limit
+  q "select id, coalesce(json_extract(data,'\$.amount'),0), json_extract(data,'\$.months')||'mo', json_extract(data,'\$.status'), substr(coalesce(json_extract(data,'\$.paidAt'),json_extract(data,'\$.createdAt'),''),1,10), substr(json_extract(data,'\$.userId'),1,8) from docs where collection='payments' $1 order by coalesce(json_extract(data,'\$.paidAt'),json_extract(data,'\$.createdAt')) desc limit $2;"
+}
+pay_menu(){
+  while :; do
+    clear; echo "== TRANSACTIONS =="; echo "(ref | amount | buwan | status | petsa | user)"; echo
+    echo " 1) Buod (bilang at kabuuan)"
+    echo " 2) Pinakabago 20 (approved)"
+    echo " 3) Pending"
+    echo " 4) Hanapin (GCash ref o user ID)"
+    echo " 5) Lahat ng user na active ngayon"
+    echo " 0) Balik"
+    read -rp "> " c
+    case $c in
+      1) pay_summary; pause;;
+      2) pay_list "and json_extract(data,'\$.status')='approved'" 20; pause;;
+      3) pay_list "and json_extract(data,'\$.status')='pending'" 50; pause;;
+      4) read -rp "Ref o user ID: " s; s=$(clean "$s"); [ -n "$s" ] && pay_list "and (upper(id)=upper('$s') or json_extract(data,'\$.userId')='$s')" 20; pause;;
+      5) q "select id, json_extract(data,'\$.subscriptionExpiry') from docs where collection='users' and json_extract(data,'\$.subscriptionExpiry') > strftime('%Y-%m-%dT%H:%M:%fZ','now') order by 2 desc limit 100;"; pause;;
+      0) return;;
+    esac
+  done
+}
+
+KEYS=(ADMIN_SECRET PANEL_SECRET CRON_SECRET CONFIG_FILE_SECRET CONFIG_READ_TOKEN CONFIG_SIGN_PRIVATE CONFIG_REPO_OWNER CONFIG_REPO_NAME CONFIG_REPO_BRANCH)
+syncpanel(){
+  if [ -d /etc ] && systemctl list-unit-files 2>/dev/null | grep -q '^trial-portal'; then
+    printf %s "$(get PANEL_SECRET)" > /etc/trial-portal.secret; chmod 600 /etc/trial-portal.secret
+    echo "http://127.0.0.1:3000" > /etc/trial-portal.backend
+    systemctl restart trial-portal && echo "Na-sync at na-restart ang trial-portal."
+  else
+    echo "Walang trial-portal sa VPS na ito. Sa kabilang VPS, ilagay ang PANEL_SECRET sa"
+    echo "/etc/trial-portal.secret at: echo https://api.amberss.site > /etc/trial-portal.backend"
+  fi
+}
+key_menu(){
+  local k=$1 c v
+  while :; do
+    clear; echo "== $k  (haba: $(len "$k")) =="; echo
+    echo " 1) Tingnan ang value"
+    echo " 2) Ilagay / palitan (paste, nakatago)"
+    case $k in ADMIN_SECRET|PANEL_SECRET|CRON_SECRET) echo " 3) Gumawa ng random (48)";; esac
+    echo " 0) Balik"
+    read -rp "> " c
+    case $c in
+      1) echo; echo "$(get "$k")"; echo; read -rp "[Enter] para i-clear ang screen " _; clear;;
+      2) case $k in CONFIG_REPO_*) read -rp "Value: " v;; *) read -rsp "Paste (di makikita): " v; echo;; esac
+         [ -z "$v" ] && { echo "Walang inilagay."; pause; continue; }
+         setv "$k" "$v"; after "$k"; return;;
+      3) case $k in ADMIN_SECRET|PANEL_SECRET|CRON_SECRET)
+           ask "Gumawa ng bagong $k? (mapapalitan ang luma)" && { setv "$k" "$(openssl rand -hex 24)"; after "$k"; return; };; esac;;
+      0) return;;
+    esac
+  done
+}
+after(){
+  echo "Nailagay ang $1 (haba $(len "$1"))."
+  [ "$1" = CRON_SECRET ] && fixcron
+  [ "$1" = PANEL_SECRET ] && ask "I-sync sa trial-portal ng VPS na ito?" && syncpanel
+  [ "$1" = ADMIN_SECRET ] && echo "Ilagay din ang bago sa Admin key ng AMBERMANAGER."
+  restart; pause
+}
+secrets_menu(){
+  while :; do
+    clear; echo "== SECRETS / CONFIG =="; echo
+    local i=1; for k in "${KEYS[@]}"; do printf ' %d) %-20s haba %s\n' $i "$k" "$(len "$k")"; i=$((i+1)); done
+    echo " 0) Balik"
+    read -rp "> " c
+    [ "$c" = 0 ] && return
+    case $c in ''|*[!0-9]*) continue;; esac
+    [ "$c" -ge 1 ] && [ "$c" -le ${#KEYS[@]} ] && key_menu "${KEYS[$((c-1))]}"
+  done
+}
+
+reset_device(){
+  read -rp "User ID: " u; u=$(clean "$u"); [ -z "$u" ] && return
+  curl -s -X POST http://127.0.0.1:3000/api/admin/reset-device -H "Content-Type: application/json" -H "x-admin-key: $(get ADMIN_SECRET)" -d "{\"userId\":\"$u\"}"; echo
+}
+backup(){ mkdir -p /var/backups/ambersshvpn; f=/var/backups/ambersshvpn/amber-manual-$(date +%F-%H%M).db; sqlite3 "$DB" ".backup '$f'" && chmod 600 "$f" && echo "Backup: $f"; ls -lh /var/backups/ambersshvpn | tail -5; }
+tools_menu(){
+  while :; do
+    clear; echo "== TOOLS =="; echo
+    echo " 1) I-restart ang app"
+    echo " 2) Logs (huling 30)"
+    echo " 3) Backup ng database ngayon"
+    echo " 4) Patakbuhin ang cleanup ngayon"
+    echo " 5) Reset device ng customer"
+    echo " 6) I-sync ang PANEL_SECRET sa trial-portal"
+    echo " 7) I-restart ang cloudflared"
+    echo " 0) Balik"
+    read -rp "> " c
+    case $c in
+      1) restart; pause;;
+      2) pm2 logs ambersshvpn --lines 30 --nostream 2>&1 | tail -40; pause;;
+      3) backup; pause;;
+      4) curl -fsS -m 60 -H "Authorization: Bearer $(get CRON_SECRET)" http://127.0.0.1:3000/api/cron/cleanup; echo; pause;;
+      5) reset_device; pause;;
+      6) syncpanel; pause;;
+      7) systemctl restart cloudflared && echo "OK"; pause;;
+      0) return;;
+    esac
+  done
+}
+
+while :; do
+  clear
+  echo "===== AMBER BACKEND ====="
+  echo " 1) Status"
+  echo " 2) Transactions / customers"
+  echo " 3) Secrets at config"
+  echo " 4) Tools (restart, logs, backup)"
+  echo " 0) Labas"
+  read -rp "> " c
+  case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 0) clear; exit 0;; esac
+done

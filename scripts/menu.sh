@@ -1,5 +1,5 @@
 #!/bin/bash
-# AMBER backend menu. I-type lang:  menu
+# AMBER backend menu. I-type lang:  backend
 D=${AMBER_DIR:-/opt/ambersshvpn}
 F=$D/.env.production
 DB=$D/data/amber.db
@@ -208,7 +208,7 @@ install_backend(){
   ask "Ituloy ang install/update? (magre-rebuild at magre-restart ang app)" || { rm -f /tmp/amber-bi.sh; return; }
   CF_TUNNEL_TOKEN="$tok" bash /tmp/amber-bi.sh "$zip"
   rm -f /tmp/amber-bi.sh
-  echo; echo "Kung bago pa lang ito: punan ang secrets sa menu 3, tapos piliin ulit ang 5."
+  echo; echo "Kung bago pa lang ito: punan ang secrets sa option 3 ng backend, tapos piliin ulit ang 5."
 }
 
 rl_view(){

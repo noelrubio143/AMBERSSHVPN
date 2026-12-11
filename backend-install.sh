@@ -3,7 +3,7 @@
 # Database: SQLite sa /opt/ambersshvpn/data/amber.db (may daily backup, 14 araw). Firebase ay para na lang sa push (opsyonal).
 # Usage (isang command lang, siya na ang kukuha ng code):
 #   bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
-#   Itatanong ang mga secret at tunnel token (Enter para laktawan, puwedeng ilagay sa "menu" mamaya).
+#   Itatanong ang mga secret at tunnel token (Enter para laktawan, puwedeng ilagay sa "backend" mamaya).
 #   Opsyonal: CF_TUNNEL_TOKEN=xxxxx bash backend-install.sh [/path/AMBERSSHVPN-main.zip]
 #   Sa Cloudflare tunnel, Public hostname: api.DOMAIN-MO  ->  Service: HTTP  localhost:3000
 # Kasama sa install: zram (50% ng RAM) + 4GB swapfile, para hindi maubusan ng memory sa build.
@@ -89,8 +89,9 @@ fi
 [ "$SRC" -ef "$DIR" ] || cp -a "$SRC"/. "$DIR"/
 rm -rf "$TMP"
 
-# Ang command na "menu"
-[ -f "$DIR/scripts/menu.sh" ] && install -m 755 "$DIR/scripts/menu.sh" /usr/local/bin/menu && echo "[*] Na-install ang command: menu"
+# Ang command na "backend" (dating "menu"). Binubura ang lumang kopya para hindi matakpan ang "menu" ng SSH script.
+if [ -f /usr/local/bin/menu ] && head -3 /usr/local/bin/menu | grep -q "AMBER backend menu"; then rm -f /usr/local/bin/menu; fi
+[ -f "$DIR/scripts/menu.sh" ] && install -m 755 "$DIR/scripts/menu.sh" /usr/local/bin/backend && echo "[*] Na-install ang command: backend"
 
 # Rate-limit: gamitin ang IP na inilagay ng Cloudflare (hindi mapepeke ng user ang XFF)
 if ! grep -q cf-connecting-ip "$DIR/lib/rate-limit.js"; then
@@ -244,7 +245,7 @@ echo "[*] pm2 (127.0.0.1:$PORT lang)"
 pm2 delete ambersshvpn >/dev/null 2>&1 || true
 pm2 start npm --name ambersshvpn -- start -- -H 127.0.0.1 -p $PORT
 echo "[*] Auto-delete ng pm2 logs (pm2-logrotate: 10MB bawat file, 7 kopya, compressed)"
-pm2 describe pm2-logrotate >/dev/null 2>&1 || pm2 install pm2-logrotate >/dev/null 2>&1 || echo "[!] Hindi na-install ang pm2-logrotate (menu > Tools > 8)."
+pm2 describe pm2-logrotate >/dev/null 2>&1 || pm2 install pm2-logrotate >/dev/null 2>&1 || echo "[!] Hindi na-install ang pm2-logrotate (backend > Tools > 8)."
 pm2 set pm2-logrotate:max_size 10M >/dev/null 2>&1 || true
 pm2 set pm2-logrotate:retain 7 >/dev/null 2>&1 || true
 pm2 set pm2-logrotate:compress true >/dev/null 2>&1 || true
@@ -288,7 +289,7 @@ sleep 3
 echo -n "[*] Local test: "
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:$PORT/ || true
 echo
-[ -z "$BLANK" ] || echo "[!] Blangko pa:$BLANK  -> i-type ang: menu"
+[ -z "$BLANK" ] || echo "[!] Blangko pa:$BLANK  -> i-type ang: backend"
 echo "Susunod:"
 echo "  curl -s https://api.DOMAIN-MO/user-status/test   # dapat sumagot ang backend"
 echo "  Sa bawat VPS:  echo https://api.DOMAIN-MO > /etc/trial-portal.backend && systemctl restart trial-portal"

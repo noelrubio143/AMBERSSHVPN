@@ -35,13 +35,13 @@ echo http://127.0.0.1:3000 > /etc/trial-portal.backend && systemctl restart tria
 bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
 ```
 
-Siya na ang kukuha ng code, magtatanong ng mga secret (kopyahin mula sa dati), ng Firebase (para kopyahin ang dating data) at ng tunnel token, magbi-build, at magpapaandar. Enter para laktawan ang isang tanong, tapos ilagay sa `menu` mamaya.
+Siya na ang kukuha ng code, magtatanong ng mga secret (kopyahin mula sa dati), ng Firebase (para kopyahin ang dating data) at ng tunnel token, magbi-build, at magpapaandar. Enter para laktawan ang isang tanong, tapos ilagay sa `backend` mamaya.
 
-**Para madala ang pinakabagong data:** sa lumang VPS, `menu`, **4** (Tools), **3** (Backup). Kopyahin ang backup na iyon sa bagong VPS bilang `/root/amber.db` BAGO i-run ang command. Kusa itong ibabalik (at hindi na kokopya mula Firebase, na luma na).
+**Para madala ang pinakabagong data:** sa lumang VPS, `backend`, **4** (Tools), **3** (Backup). Kopyahin ang backup na iyon sa bagong VPS bilang `/root/amber.db` BAGO i-run ang command. Kusa itong ibabalik (at hindi na kokopya mula Firebase, na luma na).
 
 **Kasama sa install ang dagdag na memory:** zram (50% ng RAM, naka-compress, mabilis) at isang 4GB swapfile (`/swapfile`) na pang-backup. Mas mataas ang priority ng zram, kaya ito ang unang gagamitin. Kailangan ng 6 GB na libreng disk para sa swapfile; kung kulang, nilalaktawan lang ito at tuloy ang install. Hindi ito lumalaktaw ng install kahit pumalya ang isa sa dalawa.
 
-**Auto-delete ng logs:** kasama rin sa install ang `pm2-logrotate` (10 MB bawat file, 7 kopya lang ang itinatago, compressed), kaya hindi pupunuin ng pm2 logs ang disk. Kung gusto mo itong i-set nang hindi nag-i-install ulit: `menu`, `4` (Tools), `8`. Para makita ang laki: `du -sh /root/.pm2/logs`.
+**Auto-delete ng logs:** kasama rin sa install ang `pm2-logrotate` (10 MB bawat file, 7 kopya lang ang itinatago, compressed), kaya hindi pupunuin ng pm2 logs ang disk. Kung gusto mo itong i-set nang hindi nag-i-install ulit: `backend`, `4` (Tools), `8`. Para makita ang laki: `du -sh /root/.pm2/logs`.
 
 Para tingnan: `swapon --show; free -h` (dapat may `/dev/zram0` at `/swapfile`).
 
@@ -83,7 +83,7 @@ Tingnan na magkapareho ang bilang ng Firestore at SQLite sa output bago i-delete
 
 > Lahat ng ito ay sa **backend VPS** (`/opt/ambersshvpn`). Huwag mag-screenshot o mag-send ng laman ng secrets kahit kanino.
 
-### 0. MENU (ito ang pinakamadali: i-type lang `menu`)
+### 0. MENU (ito ang pinakamadali: i-type lang `backend`)
 
 Nasa menu ang lahat: status, transactions (hanapin ang GCash ref/user), pag-set ng secrets at config (nakatago ang tina-type), restart, logs, backup, cleanup, reset device, install/update mula sa zip, pagkuha ng `PINNED_PUBKEY` at paggawa ng bagong keypair. Hindi na kailangang tandaan ang mga command sa ibaba.
 
@@ -92,19 +92,19 @@ Nasa menu ang lahat: status, transactions (hanapin ang GCash ref/user), pag-set 
 1. I-paste ito (isang beses lang). Bubuksan agad nito ang menu:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scripts/menu.sh -o /usr/local/bin/menu && chmod +x /usr/local/bin/menu && menu
+curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scripts/menu.sh -o /usr/local/bin/backend && chmod +x /usr/local/bin/backend && backend
 ```
 
 2. Sa menu piliin ang **9** (dagdag memory: zram 50% + 4GB swapfile). Gawin ito bago mag-install kung maliit ang RAM.
 3. Piliin ang **5** (Install / Update), tapos **1** (i-download mula sa GitHub). Ilagay ang `CF_TUNNEL_TOKEN` at ang mga secret kapag tinanong. Tuloy-tuloy na hanggang umandar ang backend.
-4. Kung may nilaktawan, punan sa `menu`, **3** (Secrets at config).
+4. Kung may nilaktawan, punan sa `backend`, **3** (Secrets at config).
 
-Pagkatapos, i-type lang ang `menu` kahit kailan.
+Pagkatapos, i-type lang ang `backend` kahit kailan.
 
 **Install, paraan 1 (galing sa GitHub, isang linya lang):**
 
 ```
-curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scripts/menu.sh -o /usr/local/bin/menu && chmod +x /usr/local/bin/menu && menu
+curl -fsSL https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/scripts/menu.sh -o /usr/local/bin/backend && chmod +x /usr/local/bin/backend && backend
 ```
 
 Kung private ang repo, hindi ito gagana (404). Gamitin ang paraan 2.
@@ -113,7 +113,7 @@ Kung private ang repo, hindi ito gagana (404). Gamitin ang paraan 2.
 
 ```
 curl -fsSL -o /root/AMBERSSHVPN-main.zip https://github.com/noelrubio143/AMBERSSHVPN/archive/refs/heads/main.zip
-menu
+backend
 ```
 
 Piliin ang `5` (Install / Update), tapos Enter lang sa path ng zip.
@@ -121,9 +121,9 @@ Piliin ang `5` (Install / Update), tapos Enter lang sa path ng zip.
 **Install, paraan 2** (kung wala pa ang file sa VPS: i-paste ang buong block, isang beses lang):
 
 ```
-cat > /usr/local/bin/menu <<'EOF'
+cat > /usr/local/bin/backend <<'EOF'
 #!/bin/bash
-# AMBER backend menu. I-type lang:  menu
+# AMBER backend menu. I-type lang:  backend
 D=${AMBER_DIR:-/opt/ambersshvpn}
 F=$D/.env.production
 DB=$D/data/amber.db
@@ -326,7 +326,7 @@ install_backend(){
   ask "Ituloy ang install/update? (magre-rebuild at magre-restart ang app)" || { rm -f /tmp/amber-bi.sh; return; }
   CF_TUNNEL_TOKEN="$tok" bash /tmp/amber-bi.sh "$zip"
   rm -f /tmp/amber-bi.sh
-  echo; echo "Kung bago pa lang ito: punan ang secrets sa menu 3, tapos piliin ulit ang 5."
+  echo; echo "Kung bago pa lang ito: punan ang secrets sa option 3 ng backend, tapos piliin ulit ang 5."
 }
 
 rl_view(){
@@ -441,13 +441,13 @@ while :; do
   case $c in 1) status;; 2) pay_menu;; 3) secrets_menu;; 4) tools_menu;; 5) install_backend; pause;; 6) show_pubkey; pause;; 7) gen_keypair; pause;; 8) rl_menu;; 9) mem_setup; pause;; 0) clear; exit 0;; esac
 done
 EOF
-chmod +x /usr/local/bin/menu
+chmod +x /usr/local/bin/backend
 ```
 
 Pagkatapos, kahit saan sa VPS:
 
 ```
-menu
+backend
 ```
 
 **Mga option sa main menu:**
@@ -466,7 +466,7 @@ menu
 
 > Babala sa #7: kapag pinalitan ang private key, hindi na magve-verify ang lumang app hangga't hindi napapalitan ang `PINNED_PUBKEY` at nare-release ang bagong APK. Huwag i-paste kahit saan ang `CONFIG_SIGN_PRIVATE`; ang public key lang ang puwede.
 
-**Pag-update gamit ang menu:** ilagay ang bagong zip sa `/root/AMBERSSHVPN-main.zip` (i-download mula sa GitHub gaya ng nasa itaas), i-type ang `menu`, piliin ang `5`.
+**Pag-update gamit ang menu:** ilagay ang bagong zip sa `/root/AMBERSSHVPN-main.zip` (i-download mula sa GitHub gaya ng nasa itaas), i-type ang `backend`, piliin ang `5`.
 
 Tandaan: ang mga transaction ay nasa SQLite (`/opt/ambersshvpn/data/amber.db`), hindi na sa Firebase. Ang Firebase ay lumang kopya na lang.
 
@@ -476,7 +476,7 @@ Tandaan: ang mga transaction ay nasa SQLite (`/opt/ambersshvpn/data/amber.db`), 
 bash <(wget -qO- https://raw.githubusercontent.com/noelrubio143/AMBERSSHVPN/main/backend-install.sh)
 ```
 
-Isang takbo lang. Ang mga nilaktawang secret ay mailalagay sa `menu`.
+Isang takbo lang. Ang mga nilaktawang secret ay mailalagay sa `backend`.
 
 ### 2. Gumawa ng secrets (PANEL, ADMIN, CRON)
 

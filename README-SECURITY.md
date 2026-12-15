@@ -43,3 +43,16 @@ Vercel env: nothing new. `PANEL_SECRET` must equal `/etc/trial-portal.secret` on
 Rate limits (`lib/rate-limit.js`): `acctIp` 120/min, `acctUser` 10 per 10 min (the app asks about once per 3 hours).
 In AMBERMANAGER tick "Dynamic account" on a profile (leave username / password / UUID empty). Old apps ignore the flag and
 would ask the user for a login, so publish a config with dynamic profiles only after the new AMBERV2RAY is released.
+
+
+# RR03: key ng .rr file ay nasa VPS (para sa AMBER CUSTOM)
+
+Walang key sa file at walang key sa APK. Ang file ay may random `fileId` lang; ang key ay nasa SQLite ng backend (naka-encrypt, derived sa ADMIN_SECRET).
+
+- Export sa AMBER CUSTOM (walang password) -> nire-register ng app ang (fileId, key) sa `POST /api/admin/rr-key` gamit ang x-admin-key mo.
+- Import ng customer (walang password) -> `POST /api/rr-key`: pirmado ng Keystore key ng phone, sealed ang sagot para sa app na iyon lang.
+- Limits: `RRKEY_MAX_DEVICES` (default 3 device kada file), expiry, rate limit kada IP at kada file.
+- Revoke: `curl -X POST https://api.DOMAIN/api/admin/rr-key -H "x-admin-key: $ADMIN_SECRET" -H "Content-Type: application/json" -d '{"fileId":"<32 hex>","action":"revoke"}'`
+- Reset ng device list (nagpalit ng phone): `"action":"reset-devices"`.
+- Status: `GET /api/admin/rr-key?fileId=<32 hex>` (walang key na ibinabalik).
+- Huwag palitan ang ADMIN_SECRET nang hindi nagre-re-export ng mga file (nakadepende dito ang pag-encrypt ng mga key sa DB).

@@ -33,8 +33,8 @@ export async function POST(req) {
       if (!name || !name.toLowerCase().endsWith('.apk') || !fs.existsSync(filePath(name))) {
         return Response.json({ error: `APK not uploaded: ${body.apk.name}` }, { status: 400 });
       }
-      if (!(versionCode > 0)) return Response.json({ error: 'versionCode must be a number above 0' }, { status: 400 });
-      if (!readMeta(name)) writeMeta(name, versionCode, versionName.slice(0, 40));
+      if (!(versionCode > 0)) versionCode = 0; // optional: the app tells updates apart by the APK file, not by a number
+      if (versionCode > 0 && !readMeta(name)) writeMeta(name, versionCode, versionName.slice(0, 40));
       apk = {
         name,
         versionCode,
@@ -45,6 +45,10 @@ export async function POST(req) {
     }
 
     const prev = readManifest();
+    if (apk) {
+      // addedAt only moves when the APK file itself is new, so re-publishing resource files never re-offers the same APK.
+      apk.addedAt = prev.apk && prev.apk.sha256 === apk.sha256 && prev.apk.addedAt ? prev.apk.addedAt : Date.now();
+    }
     const manifest = {
       patchVersion: (prev.patchVersion || 0) + 1,
       notes: String(body.notes || '').slice(0, 600),

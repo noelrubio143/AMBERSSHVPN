@@ -1,6 +1,6 @@
 import fs from 'fs';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
-import { safeName, filePath, listStored, readManifest, writeManifest } from '@/lib/patch-store';
+import { safeName, filePath, listStored, readManifest, writeManifest, deleteMeta } from '@/lib/patch-store';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -24,6 +24,7 @@ export async function DELETE(req) {
     if (!name) return Response.json({ error: 'Bad file name' }, { status: 400 });
     try { fs.unlinkSync(filePath(name)); } catch {}
     try { fs.unlinkSync(filePath(name) + '.part'); } catch {}
+    deleteMeta(name);
     const m = readManifest();
     if (m.patchVersion > 0 && ((m.files || []).some((f) => f.name === name) || (m.apk && m.apk.name === name))) {
       m.files = (m.files || []).filter((f) => f.name !== name);

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
-import { safeName, filePath, sha256File, readManifest, writeManifest } from '@/lib/patch-store';
+import { safeName, filePath, sha256File, readManifest, writeManifest, readMeta, writeMeta } from '@/lib/patch-store';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -24,15 +24,21 @@ export async function POST(req) {
     let apk = null;
     if (body.apk && body.apk.name) {
       const name = safeName(body.apk.name);
-      const versionCode = parseInt(body.apk.versionCode, 10);
+      let versionCode = parseInt(body.apk.versionCode, 10);
+      let versionName = String(body.apk.versionName || '');
+      if (!(versionCode > 0)) {
+        const meta = readMeta(name); // version saved at upload time
+        if (meta) { versionCode = meta.versionCode; versionName = meta.versionName; }
+      }
       if (!name || !name.toLowerCase().endsWith('.apk') || !fs.existsSync(filePath(name))) {
         return Response.json({ error: `APK not uploaded: ${body.apk.name}` }, { status: 400 });
       }
       if (!(versionCode > 0)) return Response.json({ error: 'versionCode must be a number above 0' }, { status: 400 });
+      if (!readMeta(name)) writeMeta(name, versionCode, versionName.slice(0, 40));
       apk = {
         name,
         versionCode,
-        versionName: String(body.apk.versionName || '').slice(0, 40),
+        versionName: versionName.slice(0, 40),
         size: fs.statSync(filePath(name)).size,
         sha256: await sha256File(filePath(name)),
       };

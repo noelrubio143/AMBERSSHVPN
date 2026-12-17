@@ -1,6 +1,6 @@
 import fs from 'fs';
 import { isAdmin, unauthorized } from '@/lib/admin-auth';
-import { ensureDirs, safeName, filePath, sha256File, MAX_FILE_BYTES } from '@/lib/patch-store';
+import { ensureDirs, safeName, filePath, sha256File, writeMeta, deleteMeta, MAX_FILE_BYTES } from '@/lib/patch-store';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -46,6 +46,9 @@ export async function PUT(req) {
     const finalPath = filePath(name);
     fs.renameSync(part, finalPath);
     const sha256 = await sha256File(finalPath);
+    deleteMeta(name); // a re-upload replaces the file, so the old version info no longer applies
+    const vc = parseInt(q.get('versionCode') || '0', 10);
+    if (name.toLowerCase().endsWith('.apk') && vc > 0) writeMeta(name, vc, String(q.get('versionName') || '').slice(0, 40));
     return Response.json({ done: true, received, name, size: received, sha256 });
   } catch (err) {
     console.error('patch upload error:', err);
